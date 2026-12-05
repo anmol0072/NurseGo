@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, ScrollView, TextInput, Alert, Platform, Image, Linking } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
@@ -35,6 +35,10 @@ export default function PatientDashboard({ navigation }: any) {
   const [user, setUser] = useState<any>(null);
   const [services, setServices] = useState<any[]>(DEFAULT_SERVICES);
   const [nearbyNurses, setNearbyNurses] = useState<Record<string, any>>({});
+  const mapRef = useRef<any>(null);
+  const fullMapRef = useRef<any>(null);
+  const lastGeocodeRef = useRef<number>(0);
+  const hasCenteredRef = useRef<boolean>(false);
 
   const fetchNearbyNurses = async () => {
     try {
@@ -129,29 +133,82 @@ export default function PatientDashboard({ navigation }: any) {
     };
     loadUser();
     
-    const fetchLocation = async () => {
+    let locationSubscription: any = null;
+    let isMounted = true;
+
+    const updatePatientPosition = async (latitude: number, longitude: number, forceGeocode = false) => {
+      if (!isMounted) return;
+      setCoords({ latitude, longitude });
+
+      if (!hasCenteredRef.current) {
+        hasCenteredRef.current = true;
+        mapRef.current?.animateToRegion({
+          latitude,
+          longitude,
+          latitudeDelta: 0.02,
+          longitudeDelta: 0.02,
+        }, 500);
+      }
+
+      const now = Date.now();
+      if (forceGeocode || now - lastGeocodeRef.current > 30000) {
+        lastGeocodeRef.current = now;
+        try {
+          let geocode = await Location.reverseGeocodeAsync({ latitude, longitude });
+          if (isMounted && geocode && geocode.length > 0) {
+            const p = geocode[0];
+            setLocationText(`${p.street || p.name || ''}, ${p.city || p.subregion || ''}`.replace(/^,\s*/, ''));
+          }
+        } catch (err) {
+          // Ignore reverse geocode failures while keeping live GPS coordinates
+        }
+      }
+    };
+
+    const startLocationTracking = async () => {
       try {
         let { status } = await Location.requestForegroundPermissionsAsync();
         if (status !== 'granted') {
-          setLocationText('Permission denied. Please enter location.');
+          if (isMounted) setLocationText('Permission denied. Please enter location.');
           return;
         }
-        let location = await Location.getCurrentPositionAsync({});
-        setCoords({ latitude: location.coords.latitude, longitude: location.coords.longitude });
-        let geocode = await Location.reverseGeocodeAsync({ latitude: location.coords.latitude, longitude: location.coords.longitude });
-        if (geocode && geocode.length > 0) {
-          const p = geocode[0];
-          setLocationText(`${p.street || p.name || ''}, ${p.city || p.subregion || ''}`);
-        } else {
-          setLocationText('Location fetched');
+
+        // Instant cached position so the map never hangs waiting for a cold GPS fix
+        const lastKnown = await Location.getLastKnownPositionAsync({});
+        if (lastKnown?.coords) {
+          await updatePatientPosition(lastKnown.coords.latitude, lastKnown.coords.longitude, true);
         }
+
+        // Fresh current position
+        try {
+          const current = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
+          await updatePatientPosition(current.coords.latitude, current.coords.longitude, true);
+        } catch (e) {
+          // Live watcher below will still deliver updates
+        }
+
+        if (!isMounted) return;
+        locationSubscription = await Location.watchPositionAsync(
+          {
+            accuracy: Location.Accuracy.High,
+            distanceInterval: 5,
+            timeInterval: 3000,
+          },
+          (location) => {
+            updatePatientPosition(location.coords.latitude, location.coords.longitude);
+          }
+        );
       } catch (err) {
-        setLocationText('Failed to get location');
+        if (isMounted && !coords) setLocationText('Failed to get location');
       }
     };
-    fetchLocation();
+    startLocationTracking();
 
     return () => {
+      isMounted = false;
+      if (locationSubscription) {
+        locationSubscription.remove();
+      }
       clearInterval(nursesInterval);
       socket.off('nearby_nurse_update');
       socket.off('nearby_nurse_offline');
@@ -230,33 +287,30 @@ export default function PatientDashboard({ navigation }: any) {
                   style={{ position: 'absolute', width: '100%', height: '100%', border: 'none' }}
                 />
               ) : (
-                coords ? (
-                  <MapView
-                    provider={PROVIDER_GOOGLE}
-                    style={{ flex: 1, width: '100%', height: '100%' }}
-                    initialRegion={{
-                      latitude: coords.latitude,
-                      longitude: coords.longitude,
-                      latitudeDelta: 0.02,
-                      longitudeDelta: 0.02,
-                    }}
-                  >
-                    <Marker coordinate={coords} title="Your Location" pinColor="blue" />
-                    {Object.values(nearbyNurses).map((nurse: any) => (
-                      <Marker
-                        key={nurse.nurseId || nurse.id}
-                        coordinate={{ latitude: nurse.latitude, longitude: nurse.longitude }}
-                        title={nurse.name || 'Certified Nurse'}
-                        description={`${nurse.skills || 'Registered Nurse'} • ${(nurse.rating || 4.8).toFixed(1)}★`}
-                        pinColor="red"
-                      />
-                    ))}
-                  </MapView>
-                ) : (
-                  <View style={{ flex: 1, backgroundColor: '#e2e8f0', alignItems: 'center', justifyContent: 'center' }}>
-                    <Text style={{ color: '#64748b' }}>Loading Map...</Text>
-                  </View>
-                )
+                <MapView
+                  ref={mapRef}
+                  provider={PROVIDER_GOOGLE}
+                  style={{ flex: 1, width: '100%', height: '100%' }}
+                  showsUserLocation={true}
+                  showsMyLocationButton={true}
+                  initialRegion={{
+                    latitude: coords ? coords.latitude : 30.7463,
+                    longitude: coords ? coords.longitude : 76.6469,
+                    latitudeDelta: 0.02,
+                    longitudeDelta: 0.02,
+                  }}
+                >
+                  {coords && <Marker coordinate={coords} title="Your Location (Live)" pinColor="blue" />}
+                  {Object.values(nearbyNurses).map((nurse: any) => (
+                    <Marker
+                      key={nurse.nurseId || nurse.id}
+                      coordinate={{ latitude: nurse.latitude, longitude: nurse.longitude }}
+                      title={nurse.name || 'Certified Nurse'}
+                      description={`${nurse.skills || 'Registered Nurse'} • ${(nurse.rating || 4.8).toFixed(1)}★`}
+                      pinColor="red"
+                    />
+                  ))}
+                </MapView>
               )}
             <View style={styles.liveNursesBadge}>
               <View style={styles.liveDot} />
@@ -280,7 +334,17 @@ export default function PatientDashboard({ navigation }: any) {
             />
             <TouchableOpacity 
               style={styles.setLocationBtn}
-              onPress={() => Alert.alert('Location Set', `Your location has been set to: ${locationText}`)}
+              onPress={async () => {
+                try {
+                  const results = await Location.geocodeAsync(locationText);
+                  if (results && results.length > 0) {
+                    const next = { latitude: results[0].latitude, longitude: results[0].longitude };
+                    setCoords(next);
+                    mapRef.current?.animateToRegion({ ...next, latitudeDelta: 0.02, longitudeDelta: 0.02 }, 500);
+                  }
+                } catch (e) {}
+                Alert.alert('Location Set', `Your location has been set to: ${locationText}`);
+              }}
             >
               <Text style={styles.setLocationBtnText}>Set</Text>
             </TouchableOpacity>
@@ -464,33 +528,30 @@ export default function PatientDashboard({ navigation }: any) {
                style={{ position: 'absolute', width: '100%', height: '100%', border: 'none' }}
              />
            ) : (
-             coords ? (
-               <MapView
-                 provider={PROVIDER_GOOGLE}
-                 style={{ flex: 1, width: '100%', height: '100%' }}
-                 initialRegion={{
-                   latitude: coords.latitude,
-                   longitude: coords.longitude,
-                   latitudeDelta: 0.02,
-                   longitudeDelta: 0.02,
-                 }}
-               >
-                 <Marker coordinate={coords} title="Your Location" pinColor="blue" />
-                 {Object.values(nearbyNurses).map((nurse: any) => (
-                   <Marker
-                     key={`full-${nurse.nurseId || nurse.id}`}
-                     coordinate={{ latitude: nurse.latitude, longitude: nurse.longitude }}
-                     title={nurse.name || 'Certified Nurse'}
-                     description={`${nurse.skills || 'Registered Nurse'} • ${(nurse.rating || 4.8).toFixed(1)}★`}
-                     pinColor="red"
-                   />
-                 ))}
-               </MapView>
-             ) : (
-               <View style={{ flex: 1, backgroundColor: '#e2e8f0', alignItems: 'center', justifyContent: 'center' }}>
-                 <Text style={{ color: '#64748b' }}>Loading Map...</Text>
-               </View>
-             )
+             <MapView
+               ref={fullMapRef}
+               provider={PROVIDER_GOOGLE}
+               style={{ flex: 1, width: '100%', height: '100%' }}
+               showsUserLocation={true}
+               showsMyLocationButton={true}
+               initialRegion={{
+                 latitude: coords ? coords.latitude : 30.7463,
+                 longitude: coords ? coords.longitude : 76.6469,
+                 latitudeDelta: 0.02,
+                 longitudeDelta: 0.02,
+               }}
+             >
+               {coords && <Marker coordinate={coords} title="Your Location (Live)" pinColor="blue" />}
+               {Object.values(nearbyNurses).map((nurse: any) => (
+                 <Marker
+                   key={`full-${nurse.nurseId || nurse.id}`}
+                   coordinate={{ latitude: nurse.latitude, longitude: nurse.longitude }}
+                   title={nurse.name || 'Certified Nurse'}
+                   description={`${nurse.skills || 'Registered Nurse'} • ${(nurse.rating || 4.8).toFixed(1)}★`}
+                   pinColor="red"
+                 />
+               ))}
+             </MapView>
            )}
           <TouchableOpacity style={[styles.mapBackBtn, { top: Math.max(insets.top, 20) }]} onPress={() => setIsMapFullScreen(false)}>
             <Ionicons name="arrow-back" size={24} color="#0f172a" />

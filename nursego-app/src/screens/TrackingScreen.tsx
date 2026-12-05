@@ -6,6 +6,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import io from 'socket.io-client';
 import MapView, { Marker, PROVIDER_GOOGLE } from 'react-native-maps';
+import * as Location from 'expo-location';
 
 const { width, height } = Dimensions.get('window');
 const BASE_URL = process.env.EXPO_PUBLIC_API_URL || 'https://nursenow.onrender.com';
@@ -16,6 +17,44 @@ export default function TrackingScreen({ route, navigation }: any) {
   const [booking, setBooking] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [nurseLocation, setNurseLocation] = useState<{latitude: number, longitude: number} | null>(null);
+  const [patientLocation, setPatientLocation] = useState<{latitude: number, longitude: number} | null>(null);
+
+  useEffect(() => {
+    let sub: any = null;
+    let active = true;
+
+    const watchPatientLocation = async () => {
+      try {
+        const { status } = await Location.requestForegroundPermissionsAsync();
+        if (status !== 'granted') return;
+
+        const last = await Location.getLastKnownPositionAsync({});
+        if (active && last?.coords) {
+          setPatientLocation({ latitude: last.coords.latitude, longitude: last.coords.longitude });
+        }
+
+        const current = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
+        if (active) {
+          setPatientLocation({ latitude: current.coords.latitude, longitude: current.coords.longitude });
+        }
+
+        sub = await Location.watchPositionAsync(
+          { accuracy: Location.Accuracy.High, distanceInterval: 5, timeInterval: 3000 },
+          (loc) => {
+            if (active) {
+              setPatientLocation({ latitude: loc.coords.latitude, longitude: loc.coords.longitude });
+            }
+          }
+        );
+      } catch (e) {}
+    };
+
+    watchPatientLocation();
+    return () => {
+      active = false;
+      if (sub) sub.remove();
+    };
+  }, []);
 
   useEffect(() => {
     if (!bookingId) return;
@@ -24,13 +63,14 @@ export default function TrackingScreen({ route, navigation }: any) {
       try {
         const userStr = await AsyncStorage.getItem('user');
         const user = userStr ? JSON.parse(userStr) : null;
+        const token = user?.token || (await AsyncStorage.getItem('token'));
         if (user) {
           socket.emit('join_patient_room', user.id);
           socket.emit('join_booking_room', bookingId);
         }
 
         const res = await fetch(`${BASE_URL}/api/bookings/${bookingId}`, {
-          headers: { 'Authorization': `Bearer ${user?.token}` }
+          headers: { 'Authorization': `Bearer ${token}` }
         });
         const data = await res.json();
         if (data.success) {
@@ -108,19 +148,33 @@ export default function TrackingScreen({ route, navigation }: any) {
       ) : (
         <MapView
           provider={PROVIDER_GOOGLE}
-          style={StyleSheet.absoluteFill}
+          style={{ flex: 1, width: '100%', height: '100%' }}
+          showsUserLocation={true}
+          showsMyLocationButton={true}
           region={{
-            latitude: nurseLocation ? nurseLocation.latitude : (booking?.patientLat || 28.6139),
-            longitude: nurseLocation ? nurseLocation.longitude : (booking?.patientLng || 77.2090),
-            latitudeDelta: 0.05,
-            longitudeDelta: 0.05,
+            latitude: nurseLocation
+              ? nurseLocation.latitude
+              : (patientLocation?.latitude || booking?.patientLat || 30.7463),
+            longitude: nurseLocation
+              ? nurseLocation.longitude
+              : (patientLocation?.longitude || booking?.patientLng || 76.6469),
+            latitudeDelta: 0.03,
+            longitudeDelta: 0.03,
           }}
         >
+          {(patientLocation || (booking?.patientLat && booking?.patientLng)) && (
+            <Marker
+              coordinate={patientLocation || { latitude: booking.patientLat, longitude: booking.patientLng }}
+              title="Your Location (Live)"
+              pinColor="blue"
+            />
+          )}
           {nurseLocation && (
             <Marker 
               coordinate={nurseLocation} 
-              title="Nurse Location"
+              title="Nurse Location (Live)"
               description="Your nurse is on the way"
+              pinColor="red"
             />
           )}
         </MapView>

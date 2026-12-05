@@ -123,7 +123,11 @@ export default function NurseDashboard({ navigation }: any) {
       }
 
       try {
-        const current = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.High });
+        const lastKnown = await Location.getLastKnownPositionAsync({});
+        if (!cancelled && lastKnown?.coords) {
+          await pushLocation(lastKnown.coords.latitude, lastKnown.coords.longitude);
+        }
+        const current = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
         if (!cancelled) {
           await pushLocation(current.coords.latitude, current.coords.longitude);
         }
@@ -328,6 +332,7 @@ export default function NurseDashboard({ navigation }: any) {
               <MapView
                 provider={PROVIDER_GOOGLE}
                 style={{ flex: 1, width: '100%', height: '100%' }}
+                showsUserLocation={true}
                 region={{
                   latitude: nurseCoords.latitude,
                   longitude: nurseCoords.longitude,
