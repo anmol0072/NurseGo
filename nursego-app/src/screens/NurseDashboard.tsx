@@ -5,12 +5,13 @@ import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Location from 'expo-location';
+import MapView, { Marker, PROVIDER_GOOGLE } from 'react-native-maps';
 import SideMenu from '../components/SideMenu';
 import ProfileMenu from '../components/ProfileMenu';
 import TermsModal from '../components/TermsModal';
 import io from 'socket.io-client';
 
-const BASE_URL = process.env.EXPO_PUBLIC_API_URL || 'http://localhost:3000';
+const BASE_URL = process.env.EXPO_PUBLIC_API_URL || 'https://nursenow.onrender.com';
 const socket = io(BASE_URL);
 
 export default function NurseDashboard({ navigation }: any) {
@@ -18,6 +19,7 @@ export default function NurseDashboard({ navigation }: any) {
   const [availableJobs, setAvailableJobs] = useState<any[]>([]);
   const [activeJob, setActiveJob] = useState<any>(null);
   const [locationSet, setLocationSet] = useState(false);
+  const [nurseCoords, setNurseCoords] = useState<{ latitude: number; longitude: number } | null>(null);
   const [isMapFullScreen, setIsMapFullScreen] = useState(false);
   const insets = useSafeAreaInsets();
   
@@ -29,11 +31,17 @@ export default function NurseDashboard({ navigation }: any) {
   const [isSideMenuVisible, setSideMenuVisible] = useState(false);
   const [isProfileMenuVisible, setProfileMenuVisible] = useState(false);
   const [user, setUser] = useState<any>(null);
+  const userRef = useRef<any>(null);
+  const lastLocationPostRef = useRef<number>(0);
 
   useEffect(() => {
     const loadUser = async () => {
       const u = await AsyncStorage.getItem('user');
-      if (u) setUser(JSON.parse(u));
+      if (u) {
+        const parsed = JSON.parse(u);
+        setUser(parsed);
+        userRef.current = parsed;
+      }
     };
     loadUser();
 
@@ -54,60 +62,133 @@ export default function NurseDashboard({ navigation }: any) {
     };
   }, []);
 
-  // Location tracking logic
+  // Live location tracking logic (both idle online visibility and active job tracking)
   useEffect(() => {
     let locationSubscription: any = null;
+    let cancelled = false;
+
+    const pushLocation = async (latitude: number, longitude: number) => {
+      setNurseCoords({ latitude, longitude });
+      setLocationSet(true);
+
+      if (activeJob) {
+        socket.emit('update_nurse_location', {
+          bookingId: activeJob.id,
+          latitude,
+          longitude,
+        });
+      }
+
+      if (isOnline) {
+        const u = userRef.current;
+        if (u?.id) {
+          socket.emit('idle_nurse_location', {
+            nurseId: u.id,
+            name: u.name || 'Certified Nurse',
+            skills: u.skills || 'Registered Nurse',
+            rating: u.rating || 4.8,
+            experience: u.experience || 1,
+            latitude,
+            longitude,
+          });
+        }
+
+        const now = Date.now();
+        if (now - lastLocationPostRef.current > 8000) {
+          lastLocationPostRef.current = now;
+          try {
+            const token = u?.token || (await AsyncStorage.getItem('token'));
+            if (token) {
+              await fetch(`${BASE_URL}/api/bookings/location`, {
+                method: 'POST',
+                headers: {
+                  'Content-Type': 'application/json',
+                  Authorization: `Bearer ${token}`,
+                },
+                body: JSON.stringify({ lat: latitude, lng: longitude }),
+              });
+            }
+          } catch (err) {
+            console.log('Failed to persist nurse location');
+          }
+        }
+      }
+    };
 
     const startTracking = async () => {
-      if (!activeJob) return;
-
       const { status } = await Location.requestForegroundPermissionsAsync();
       if (status !== 'granted') {
-        Alert.alert('Permission Denied', 'Location permission is needed to navigate to the patient.');
+        Alert.alert('Permission Denied', 'Location permission is needed to broadcast your live location.');
         return;
       }
 
+      try {
+        const current = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.High });
+        if (!cancelled) {
+          await pushLocation(current.coords.latitude, current.coords.longitude);
+        }
+      } catch (err) {
+        console.log('Initial nurse GPS read failed');
+      }
+
+      if (cancelled) return;
       locationSubscription = await Location.watchPositionAsync(
         {
           accuracy: Location.Accuracy.High,
-          distanceInterval: 10, // Update every 10 meters
-          timeInterval: 5000, // Or every 5 seconds
+          distanceInterval: 10,
+          timeInterval: 5000,
         },
         (location) => {
-          // Emit the live location to the backend
-          socket.emit('update_nurse_location', {
-            bookingId: activeJob.id,
-            latitude: location.coords.latitude,
-            longitude: location.coords.longitude
-          });
+          pushLocation(location.coords.latitude, location.coords.longitude);
         }
       );
     };
 
-    if (activeJob) {
+    if (isOnline || activeJob) {
       startTracking();
-    } else {
-      if (locationSubscription) {
-        locationSubscription.remove();
-      }
     }
 
     return () => {
+      cancelled = true;
       if (locationSubscription) {
         locationSubscription.remove();
       }
     };
-  }, [activeJob]);
+  }, [isOnline, activeJob]);
+
+  const handleToggleOnline = async () => {
+    const nextOnline = !isOnline;
+    setIsOnline(nextOnline);
+    if (!nextOnline && !activeJob) {
+      try {
+        const u = userRef.current;
+        const token = u?.token || (await AsyncStorage.getItem('token'));
+        if (token) {
+          await fetch(`${BASE_URL}/api/bookings/location`, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${token}`,
+            },
+            body: JSON.stringify({ offline: true }),
+          });
+        }
+      } catch (err) {
+        console.log('Failed to mark nurse offline');
+      }
+    }
+  };
 
   const fetchJobs = async () => {
     if (!isOnline) return;
     try {
       const userStr = await AsyncStorage.getItem('user');
       const u = userStr ? JSON.parse(userStr) : null;
-      if (!u || !u.token) return;
+      const token = u?.token || (await AsyncStorage.getItem('token'));
+      if (!token) return;
 
       const res = await fetch(`${BASE_URL}/api/bookings/available`, {
-        headers: { Authorization: `Bearer ${u.token}` }
+        headers: { Authorization: `Bearer ${token}` }
       });
       const data = await res.json();
       
@@ -134,13 +215,13 @@ export default function NurseDashboard({ navigation }: any) {
 
   const handleAccept = async (jobId: string) => {
     try {
-      const BASE_URL = process.env.EXPO_PUBLIC_API_URL || 'http://localhost:3000';
       const userStr = await AsyncStorage.getItem('user');
       const u = userStr ? JSON.parse(userStr) : null;
+      const token = u?.token || (await AsyncStorage.getItem('token'));
       
       const res = await fetch(`${BASE_URL}/api/bookings/${jobId}/accept`, {
         method: 'POST',
-        headers: { Authorization: `Bearer ${u.token}` }
+        headers: { Authorization: `Bearer ${token}` }
       });
       const data = await res.json();
       if (data.success) {
@@ -158,13 +239,13 @@ export default function NurseDashboard({ navigation }: any) {
   const handleCancelAssignment = async () => {
     if (!activeJob) return;
     try {
-      const BASE_URL = process.env.EXPO_PUBLIC_API_URL || 'http://localhost:3000';
       const userStr = await AsyncStorage.getItem('user');
       const u = userStr ? JSON.parse(userStr) : null;
+      const token = u?.token || (await AsyncStorage.getItem('token'));
       
       const res = await fetch(`${BASE_URL}/api/bookings/${activeJob.id}/cancel-assignment`, {
         method: 'POST',
-        headers: { Authorization: `Bearer ${u.token}` }
+        headers: { Authorization: `Bearer ${token}` }
       });
       if (res.ok) {
         setActiveJob(null);
@@ -217,7 +298,7 @@ export default function NurseDashboard({ navigation }: any) {
               trackColor={{ false: '#cbd5e1', true: '#5eead4' }}
               thumbColor={isOnline ? '#0f766e' : '#f8fafc'}
               ios_backgroundColor="#cbd5e1"
-              onValueChange={() => setIsOnline(!isOnline)}
+              onValueChange={handleToggleOnline}
               value={isOnline}
             />
           </View>
@@ -234,7 +315,7 @@ export default function NurseDashboard({ navigation }: any) {
           </View>
         </View>
 
-        {/* Map & Location Placeholder */}
+        {/* Map & Live Location */}
         <View style={locationSet ? styles.mapActive : styles.mapPlaceholder}>
           {locationSet && Platform.OS === 'web' && (
             <iframe 
@@ -243,20 +324,33 @@ export default function NurseDashboard({ navigation }: any) {
             />
           )}
           {locationSet && Platform.OS !== 'web' && (
-            <Image 
-              source={{ uri: 'https://cdn.pixabay.com/photo/2019/09/22/16/20/location-4496459_1280.png' }} 
-              style={{ ...StyleSheet.absoluteFill, width: '100%', height: '100%' }} 
-              resizeMode="cover"
-            />
+            nurseCoords ? (
+              <MapView
+                provider={PROVIDER_GOOGLE}
+                style={{ flex: 1, width: '100%', height: '100%' }}
+                region={{
+                  latitude: nurseCoords.latitude,
+                  longitude: nurseCoords.longitude,
+                  latitudeDelta: 0.015,
+                  longitudeDelta: 0.015,
+                }}
+              >
+                <Marker coordinate={nurseCoords} title="Your Live Location" pinColor="teal" />
+              </MapView>
+            ) : (
+              <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
+                <Text style={{ color: '#64748b' }}>Fetching Live GPS...</Text>
+              </View>
+            )
           )}
 
           {!locationSet && (
             <>
               <Text style={styles.mapIcon}>📍</Text>
               <Text style={styles.mapText}>Location Not Set</Text>
-              <Text style={styles.mapSubText}>You must set your location to receive jobs</Text>
-              <TouchableOpacity style={[styles.testBtn, { backgroundColor: '#0f766e' }]} onPress={() => setLocationSet(true)}>
-                <Text style={styles.testBtnText}>Set Current Location</Text>
+              <Text style={styles.mapSubText}>Go online to broadcast your live location to patients</Text>
+              <TouchableOpacity style={[styles.testBtn, { backgroundColor: '#0f766e' }]} onPress={() => { setIsOnline(true); setLocationSet(true); }}>
+                <Text style={styles.testBtnText}>Go Online & Share GPS</Text>
               </TouchableOpacity>
             </>
           )}
@@ -363,12 +457,23 @@ export default function NurseDashboard({ navigation }: any) {
               src="https://www.openstreetmap.org/export/embed.html?bbox=77.10%2C28.50%2C77.30%2C28.70&layer=mapnik"
               style={{ position: 'absolute', width: '100%', height: '100%', border: 'none' }}
             />
+          ) : nurseCoords ? (
+            <MapView
+              provider={PROVIDER_GOOGLE}
+              style={{ flex: 1, width: '100%', height: '100%' }}
+              region={{
+                latitude: nurseCoords.latitude,
+                longitude: nurseCoords.longitude,
+                latitudeDelta: 0.015,
+                longitudeDelta: 0.015,
+              }}
+            >
+              <Marker coordinate={nurseCoords} title="Your Live Location" pinColor="teal" />
+            </MapView>
           ) : (
-            <Image 
-              source={{ uri: 'https://cdn.pixabay.com/photo/2019/09/22/16/20/location-4496459_1280.png' }} 
-              style={{ ...StyleSheet.absoluteFill, width: '100%', height: '100%' }} 
-              resizeMode="cover"
-            />
+            <View style={{ flex: 1, backgroundColor: '#e2e8f0', alignItems: 'center', justifyContent: 'center' }}>
+              <Text style={{ color: '#64748b' }}>Fetching Live GPS...</Text>
+            </View>
           )}
           <TouchableOpacity style={[styles.fullScreenBackBtn, { top: Math.max(insets.top, 20) }]} onPress={() => setIsMapFullScreen(false)}>
             <Ionicons name="arrow-back" size={28} color="#0f172a" />
@@ -399,7 +504,7 @@ const styles = StyleSheet.create({
   statValue: { fontSize: 28, fontWeight: '900', color: '#0f766e' },
 
   mapPlaceholder: { width: '100%', height: 250, backgroundColor: '#e2e8f0', borderRadius: 24, marginBottom: 24, alignItems: 'center', justifyContent: 'center', borderWidth: 2, borderColor: '#cbd5e1', borderStyle: 'dashed' },
-  mapActive: { width: '100%', height: 250, borderRadius: 24, marginBottom: 24, overflow: 'hidden', backgroundColor: '#e2e8f0' },
+  mapActive: { width: '100%', height: 250, borderRadius: 24, marginBottom: 24, backgroundColor: '#e2e8f0' },
   mapIcon: { fontSize: 32, marginBottom: 8 },
   mapText: { color: '#475569', fontWeight: '700', fontSize: 16 },
   mapSubText: { color: '#64748b', fontSize: 14, marginTop: 4 },

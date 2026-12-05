@@ -48,7 +48,7 @@ export default function SettingsScreen({ navigation }: any) {
       const user = userStr ? JSON.parse(userStr) : null;
       if (!user) return;
 
-      const BASE_URL = process.env.EXPO_PUBLIC_API_URL || 'http://localhost:3000';
+      const BASE_URL = process.env.EXPO_PUBLIC_API_URL || 'https://nursenow.onrender.com';
       const res = await fetch(`${BASE_URL}/api/settings/change-password`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -78,7 +78,7 @@ export default function SettingsScreen({ navigation }: any) {
       const user = userStr ? JSON.parse(userStr) : null;
       if (!user) return;
 
-      const BASE_URL = process.env.EXPO_PUBLIC_API_URL || 'http://localhost:3000';
+      const BASE_URL = process.env.EXPO_PUBLIC_API_URL || 'https://nursenow.onrender.com';
       const res = await fetch(`${BASE_URL}/api/settings/toggle-2fa`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },

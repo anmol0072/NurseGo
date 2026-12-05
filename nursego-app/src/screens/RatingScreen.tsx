@@ -19,7 +19,7 @@ export default function RatingScreen({ route, navigation }: any) {
     }
 
     try {
-      const BASE_URL = process.env.EXPO_PUBLIC_API_URL || 'http://localhost:3000';
+      const BASE_URL = process.env.EXPO_PUBLIC_API_URL || 'https://nursenow.onrender.com';
       const userStr = await AsyncStorage.getItem('user');
       const u = userStr ? JSON.parse(userStr) : null;
 

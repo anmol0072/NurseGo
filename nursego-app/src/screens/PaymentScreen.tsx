@@ -11,7 +11,7 @@ export default function PaymentScreen({ route, navigation }: any) {
   const [processingStatus, setProcessingStatus] = useState<'idle' | 'processing' | 'waking'>('idle');
 
   // If accessed from Profile, route.params might be undefined
-  const { total = 0, serviceName = 'Wallet Top-up', prescriptionUrl = null, isEmergency = false } = route?.params || {};
+  const { total = 0, serviceName = 'Wallet Top-up', prescriptionUrl = null, isEmergency = false, patientLat = null, patientLng = null } = route?.params || {};
   const isCheckoutFlow = total > 0;
 
   const handlePay = async () => {
@@ -21,7 +21,7 @@ export default function PaymentScreen({ route, navigation }: any) {
     const wakeTimeout = setTimeout(() => {
        setProcessingStatus('waking');
     }, 4000);
-    const BASE_URL = process.env.EXPO_PUBLIC_API_URL || 'http://localhost:3000';
+    const BASE_URL = process.env.EXPO_PUBLIC_API_URL || 'https://nursenow.onrender.com';
     
     if (isCheckoutFlow) {
       try {
@@ -38,7 +38,7 @@ export default function PaymentScreen({ route, navigation }: any) {
                'Content-Type': 'application/json',
                'Authorization': `Bearer ${token}`
              },
-             body: JSON.stringify({ patientId, serviceName, totalAmount: total, distance: 4, paymentMethod: selectedMethod, prescriptionUrl, isEmergency })
+             body: JSON.stringify({ patientId, serviceName, totalAmount: total, distance: 4, paymentMethod: selectedMethod, prescriptionUrl, isEmergency, patientLat, patientLng })
            });
            const data = await res.json();
            setProcessingStatus('idle');
@@ -104,7 +104,7 @@ export default function PaymentScreen({ route, navigation }: any) {
                              'Content-Type': 'application/json',
                              'Authorization': `Bearer ${token}`
                            },
-                           body: JSON.stringify({ patientId, serviceName, totalAmount: total, distance: 4, paymentMethod: selectedMethod, prescriptionUrl, isEmergency })
+                           body: JSON.stringify({ patientId, serviceName, totalAmount: total, distance: 4, paymentMethod: selectedMethod, prescriptionUrl, isEmergency, patientLat, patientLng })
                         });
                         const bookingData = await bookingRes.json();
                         setProcessingStatus('idle');
@@ -197,7 +197,7 @@ export default function PaymentScreen({ route, navigation }: any) {
                   'Content-Type': 'application/json',
                   'Authorization': `Bearer ${token}`
                 },
-                body: JSON.stringify({ patientId, serviceName, totalAmount: total, distance: 4, paymentMethod: selectedMethod, prescriptionUrl, isEmergency })
+                body: JSON.stringify({ patientId, serviceName, totalAmount: total, distance: 4, paymentMethod: selectedMethod, prescriptionUrl, isEmergency, patientLat, patientLng })
              });
              const bookingData = await bookingRes.json();
              

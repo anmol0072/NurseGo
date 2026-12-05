@@ -11,7 +11,7 @@ GoogleSignin.configure({
   iosClientId: '216302655182-e1emdqp0h7e01sj7ac41lfacg4f2aqob.apps.googleusercontent.com',
 });
 
-const BASE_URL = process.env.EXPO_PUBLIC_API_URL || 'http://localhost:3000';
+const BASE_URL = process.env.EXPO_PUBLIC_API_URL || 'https://nursenow.onrender.com';
 const API_URL = `${BASE_URL}/api/auth`;
 
 export default function AuthScreen({ navigation }: any) {
@@ -76,7 +76,7 @@ export default function AuthScreen({ navigation }: any) {
       const data = await res.json();
       if (data.success) {
         await AsyncStorage.setItem('token', data.token);
-        await AsyncStorage.setItem('user', JSON.stringify(data.user));
+        await AsyncStorage.setItem('user', JSON.stringify({ ...data.user, token: data.token }));
         
         if (data.user.role === 'PATIENT') {
           navigation.replace('Patient');
@@ -112,7 +112,7 @@ export default function AuthScreen({ navigation }: any) {
       
       if (data.success) {
         await AsyncStorage.setItem('token', data.token);
-        await AsyncStorage.setItem('user', JSON.stringify(data.user));
+        await AsyncStorage.setItem('user', JSON.stringify({ ...data.user, token: data.token }));
         
         if (data.user.role === 'PATIENT') {
           navigation.replace('Patient');
@@ -169,6 +169,7 @@ export default function AuthScreen({ navigation }: any) {
       });
       const data = await res.json();
       if (data.success) {
+        await AsyncStorage.setItem('token', data.token);
         await AsyncStorage.setItem('user', JSON.stringify({ ...data.user, token: data.token }));
         showToast('Login Successful!');
         navigation.replace(data.user.role === 'PATIENT' ? 'Patient' : 'Nurse');

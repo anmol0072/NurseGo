@@ -33,7 +33,7 @@ export const getPendingNurses = async (req: Request, res: Response): Promise<voi
 
 export const verifyNurse = async (req: Request, res: Response): Promise<void> => {
   try {
-    const { id } = req.params;
+    const id = String(req.params.id);
     
     const updatedNurse = await prisma.user.update({
       where: { id },

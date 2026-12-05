@@ -7,6 +7,9 @@ import * as Location from 'expo-location';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import TermsModal from '../components/TermsModal';
 import SideMenu from '../components/SideMenu';
+import io from 'socket.io-client';
+
+const BASE_URL = process.env.EXPO_PUBLIC_API_URL || 'https://nursenow.onrender.com';
 
 const CATEGORIES = ['All', 'Injection', 'Radiology', 'Laboratory', 'Minor procedures', 'Pharmacy'];
 
@@ -31,10 +34,28 @@ export default function PatientDashboard({ navigation }: any) {
   const [isSideMenuVisible, setSideMenuVisible] = useState(false);
   const [user, setUser] = useState<any>(null);
   const [services, setServices] = useState<any[]>(DEFAULT_SERVICES);
+  const [nearbyNurses, setNearbyNurses] = useState<Record<string, any>>({});
+
+  const fetchNearbyNurses = async () => {
+    try {
+      const res = await fetch(`${BASE_URL}/api/bookings/nearby-nurses`);
+      const data = await res.json();
+      if (data.success && Array.isArray(data.nurses)) {
+        const mapped: Record<string, any> = {};
+        data.nurses.forEach((n: any) => {
+          if (typeof n.latitude === 'number' && typeof n.longitude === 'number') {
+            mapped[n.nurseId || n.id] = n;
+          }
+        });
+        setNearbyNurses(mapped);
+      }
+    } catch (err) {
+      console.log('Failed to fetch nearby nurses');
+    }
+  };
 
   const fetchServices = async () => {
     try {
-      const BASE_URL = process.env.EXPO_PUBLIC_API_URL || 'http://localhost:5000';
       const res = await fetch(`${BASE_URL}/api/services`);
       const data = await res.json();
       if (data.success && data.data.length > 0) {
@@ -73,6 +94,35 @@ export default function PatientDashboard({ navigation }: any) {
 
   useEffect(() => {
     fetchServices();
+    fetchNearbyNurses();
+
+    const socket = io(BASE_URL);
+    socket.emit('join_global_patients');
+
+    socket.on('nearby_nurse_update', (nurseData: any) => {
+      const id = nurseData?.nurseId || nurseData?.id;
+      if (!id || typeof nurseData.latitude !== 'number' || typeof nurseData.longitude !== 'number') return;
+      setNearbyNurses((prev) => ({
+        ...prev,
+        [id]: {
+          ...prev[id],
+          ...nurseData,
+          nurseId: id,
+        },
+      }));
+    });
+
+    socket.on('nearby_nurse_offline', (data: { nurseId?: string }) => {
+      if (!data?.nurseId) return;
+      setNearbyNurses((prev) => {
+        const copy = { ...prev };
+        delete copy[data.nurseId!];
+        return copy;
+      });
+    });
+
+    const nursesInterval = setInterval(fetchNearbyNurses, 30000);
+
     const loadUser = async () => {
       const u = await AsyncStorage.getItem('user');
       if (u) setUser(JSON.parse(u));
@@ -100,6 +150,13 @@ export default function PatientDashboard({ navigation }: any) {
       }
     };
     fetchLocation();
+
+    return () => {
+      clearInterval(nursesInterval);
+      socket.off('nearby_nurse_update');
+      socket.off('nearby_nurse_offline');
+      socket.disconnect();
+    };
   }, []);
 
   const filteredServices = services.filter(s => {
@@ -117,7 +174,9 @@ export default function PatientDashboard({ navigation }: any) {
       serviceName: service.name, 
       basePrice: finalBasePrice, 
       distance: 2.5,
-      requiresPrescription: service.rx 
+      requiresPrescription: service.rx,
+      patientLat: coords?.latitude ?? null,
+      patientLng: coords?.longitude ?? null
     });
   };
 
@@ -183,8 +242,15 @@ export default function PatientDashboard({ navigation }: any) {
                     }}
                   >
                     <Marker coordinate={coords} title="Your Location" pinColor="blue" />
-                    <Marker coordinate={{ latitude: coords.latitude + 0.005, longitude: coords.longitude + 0.005 }} title="Nurse Asha" />
-                    <Marker coordinate={{ latitude: coords.latitude - 0.005, longitude: coords.longitude - 0.002 }} title="Nurse Priya" />
+                    {Object.values(nearbyNurses).map((nurse: any) => (
+                      <Marker
+                        key={nurse.nurseId || nurse.id}
+                        coordinate={{ latitude: nurse.latitude, longitude: nurse.longitude }}
+                        title={nurse.name || 'Certified Nurse'}
+                        description={`${nurse.skills || 'Registered Nurse'} • ${(nurse.rating || 4.8).toFixed(1)}★`}
+                        pinColor="red"
+                      />
+                    ))}
                   </MapView>
                 ) : (
                   <View style={{ flex: 1, backgroundColor: '#e2e8f0', alignItems: 'center', justifyContent: 'center' }}>
@@ -192,6 +258,12 @@ export default function PatientDashboard({ navigation }: any) {
                   </View>
                 )
               )}
+            <View style={styles.liveNursesBadge}>
+              <View style={styles.liveDot} />
+              <Text style={styles.liveNursesText}>
+                {Object.keys(nearbyNurses).length} live {Object.keys(nearbyNurses).length === 1 ? 'nurse' : 'nurses'} nearby
+              </Text>
+            </View>
             <TouchableOpacity style={styles.expandBtn} onPress={() => setIsMapFullScreen(true)}>
               <Ionicons name="expand" size={16} color="#0f172a" />
             </TouchableOpacity>
@@ -404,8 +476,15 @@ export default function PatientDashboard({ navigation }: any) {
                  }}
                >
                  <Marker coordinate={coords} title="Your Location" pinColor="blue" />
-                 <Marker coordinate={{ latitude: coords.latitude + 0.005, longitude: coords.longitude + 0.005 }} title="Nurse Asha" />
-                 <Marker coordinate={{ latitude: coords.latitude - 0.005, longitude: coords.longitude - 0.002 }} title="Nurse Priya" />
+                 {Object.values(nearbyNurses).map((nurse: any) => (
+                   <Marker
+                     key={`full-${nurse.nurseId || nurse.id}`}
+                     coordinate={{ latitude: nurse.latitude, longitude: nurse.longitude }}
+                     title={nurse.name || 'Certified Nurse'}
+                     description={`${nurse.skills || 'Registered Nurse'} • ${(nurse.rating || 4.8).toFixed(1)}★`}
+                     pinColor="red"
+                   />
+                 ))}
                </MapView>
              ) : (
                <View style={{ flex: 1, backgroundColor: '#e2e8f0', alignItems: 'center', justifyContent: 'center' }}>
@@ -446,6 +525,9 @@ const styles = StyleSheet.create({
   scrollContent: { paddingBottom: 40 },
   locationCard: { marginHorizontal: 16, marginBottom: 20, backgroundColor: '#ffffff', borderRadius: 20, padding: 12, borderWidth: 1, borderColor: '#e2e8f0' },
   mapContainer: { height: 140, width: '100%', borderRadius: 12, backgroundColor: '#e2e8f0', marginBottom: 12 },
+  liveNursesBadge: { position: 'absolute', top: 8, left: 8, flexDirection: 'row', alignItems: 'center', backgroundColor: 'rgba(255,255,255,0.92)', paddingHorizontal: 10, paddingVertical: 5, borderRadius: 14, zIndex: 5 },
+  liveDot: { width: 8, height: 8, borderRadius: 4, backgroundColor: '#16a34a', marginRight: 6 },
+  liveNursesText: { fontSize: 11, fontWeight: '700', color: '#0f172a' },
   expandBtn: { position: 'absolute', top: 8, right: 8, backgroundColor: 'rgba(255,255,255,0.9)', width: 32, height: 32, borderRadius: 16, alignItems: 'center', justifyContent: 'center', zIndex: 5 },
   fullScreenMapContainer: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, zIndex: 100, backgroundColor: '#fff' },
   mapBackBtn: { position: 'absolute', left: 20, width: 44, height: 44, borderRadius: 22, backgroundColor: '#fff', alignItems: 'center', justifyContent: 'center', shadowColor: '#000', shadowOffset: { width: 0, height: 4 }, shadowOpacity: 0.1, shadowRadius: 8, elevation: 5, zIndex: 10 },

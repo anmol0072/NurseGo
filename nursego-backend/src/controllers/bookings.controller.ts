@@ -5,7 +5,7 @@ const prisma = new PrismaClient();
 
 export const createBooking = async (req: Request, res: Response): Promise<void> => {
   try {
-    const { patientId, serviceName, totalAmount, distance, paymentMethod, prescriptionUrl } = req.body;
+    const { patientId, serviceName, totalAmount, distance, paymentMethod, prescriptionUrl, isEmergency, patientLat, patientLng } = req.body;
 
     if (!patientId || !serviceName || !totalAmount) {
       res.status(400).json({ success: false, message: 'Missing required fields' });
@@ -30,6 +30,9 @@ export const createBooking = async (req: Request, res: Response): Promise<void> 
         distance: distance || 4,
         paymentMethod: paymentMethod || 'UPI',
         prescriptionUrl: prescriptionUrl || null,
+        isEmergency: Boolean(isEmergency),
+        patientLat: typeof patientLat === 'number' ? patientLat : null,
+        patientLng: typeof patientLng === 'number' ? patientLng : null,
         status: 'PENDING',
         paymentStatus: 'SUCCESS'
       }
@@ -193,21 +196,103 @@ export const cancelAssignment = async (req: Request, res: Response): Promise<voi
   }
 };
 
+export const getNearbyNurses = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const nurses = await prisma.user.findMany({
+      where: {
+        role: 'NURSE',
+        isVerified: true,
+        isBlacklisted: false,
+        currentLat: { not: null },
+        currentLng: { not: null },
+      },
+      select: {
+        id: true,
+        name: true,
+        skills: true,
+        experience: true,
+        rating: true,
+        currentLat: true,
+        currentLng: true,
+        updatedAt: true,
+      },
+      orderBy: { updatedAt: 'desc' },
+    });
+
+    const formatted = nurses.map((n) => ({
+      id: n.id,
+      nurseId: n.id,
+      name: n.name || 'Certified Nurse',
+      skills: n.skills || 'Registered Nurse',
+      experience: n.experience || 1,
+      rating: n.rating || 4.8,
+      latitude: n.currentLat!,
+      longitude: n.currentLng!,
+      updatedAt: n.updatedAt,
+    }));
+
+    res.json({ success: true, nurses: formatted });
+  } catch (error) {
+    console.error('Get Nearby Nurses Error:', error);
+    res.status(500).json({ success: false, message: 'Internal server error' });
+  }
+};
+
 export const updateNurseLocation = async (req: Request, res: Response): Promise<void> => {
   try {
     // @ts-ignore
     const nurseId = req.user?.userId;
-    const { lat, lng } = req.body;
+    const { lat, lng, latitude, longitude, offline } = req.body;
 
     if (!nurseId) {
       res.status(401).json({ success: false, message: 'Unauthorized' });
       return;
     }
 
+    if (offline) {
+      await prisma.user.update({
+        where: { id: nurseId },
+        data: { currentLat: null, currentLng: null }
+      });
+      try {
+        const io = require('../socket').getIO();
+        io.to('global_patients').emit('nearby_nurse_offline', { nurseId });
+      } catch (socketError) {
+        console.error('Socket error on offline broadcast:', socketError);
+      }
+      res.json({ success: true });
+      return;
+    }
+
+    const nextLat = typeof lat === 'number' ? lat : latitude;
+    const nextLng = typeof lng === 'number' ? lng : longitude;
+
+    if (typeof nextLat !== 'number' || typeof nextLng !== 'number') {
+      res.status(400).json({ success: false, message: 'Valid lat and lng are required' });
+      return;
+    }
+
     const updatedUser = await prisma.user.update({
       where: { id: nurseId },
-      data: { currentLat: lat, currentLng: lng }
+      data: { currentLat: nextLat, currentLng: nextLng }
     });
+
+    if (updatedUser.isVerified && !updatedUser.isBlacklisted) {
+      try {
+        const io = require('../socket').getIO();
+        io.to('global_patients').emit('nearby_nurse_update', {
+          nurseId: updatedUser.id,
+          name: updatedUser.name || 'Certified Nurse',
+          skills: updatedUser.skills || 'Registered Nurse',
+          experience: updatedUser.experience || 1,
+          rating: updatedUser.rating || 4.8,
+          latitude: nextLat,
+          longitude: nextLng
+        });
+      } catch (socketError) {
+        console.error('Socket error on location broadcast:', socketError);
+      }
+    }
 
     res.json({ success: true, user: updatedUser });
   } catch (error) {

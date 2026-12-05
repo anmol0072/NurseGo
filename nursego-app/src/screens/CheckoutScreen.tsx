@@ -6,7 +6,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import * as DocumentPicker from 'expo-document-picker';
 
 export default function CheckoutScreen({ route, navigation }: any) {
-  const { serviceName = 'IV Injection', basePrice = 699, distance = 3.2 } = route.params || {};
+  const { serviceName = 'IV Injection', basePrice = 699, distance = 3.2, patientLat = null, patientLng = null } = route.params || {};
 
   const distanceRate = 12; // ₹12 per km after 4km
   const chargeableDistance = Math.max(0, distance - 4);
@@ -52,7 +52,7 @@ export default function CheckoutScreen({ route, navigation }: any) {
           name: prescription.name || 'prescription.jpg'
         } as any);
 
-        const BASE_URL = process.env.EXPO_PUBLIC_API_URL || 'http://localhost:3000';
+        const BASE_URL = process.env.EXPO_PUBLIC_API_URL || 'https://nursenow.onrender.com';
         const res = await fetch(`${BASE_URL}/api/upload`, {
           method: 'POST',
           body: formData,
@@ -79,7 +79,7 @@ export default function CheckoutScreen({ route, navigation }: any) {
     }
 
     // Flow changed: Navigate to Payment FIRST, then track.
-    navigation.navigate('Payment', { total, serviceName, prescriptionUrl, isEmergency });
+    navigation.navigate('Payment', { total, serviceName, prescriptionUrl, isEmergency, patientLat, patientLng });
   };
 
   // Removed processing overlay since payment is moved to PaymentScreen

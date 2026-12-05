@@ -8,7 +8,7 @@ import io from 'socket.io-client';
 import MapView, { Marker, PROVIDER_GOOGLE } from 'react-native-maps';
 
 const { width, height } = Dimensions.get('window');
-const BASE_URL = process.env.EXPO_PUBLIC_API_URL || 'http://localhost:3000';
+const BASE_URL = process.env.EXPO_PUBLIC_API_URL || 'https://nursenow.onrender.com';
 const socket = io(BASE_URL);
 
 export default function TrackingScreen({ route, navigation }: any) {
@@ -110,8 +110,8 @@ export default function TrackingScreen({ route, navigation }: any) {
           provider={PROVIDER_GOOGLE}
           style={StyleSheet.absoluteFill}
           region={{
-            latitude: nurseLocation ? nurseLocation.latitude : 28.6139,
-            longitude: nurseLocation ? nurseLocation.longitude : 77.2090,
+            latitude: nurseLocation ? nurseLocation.latitude : (booking?.patientLat || 28.6139),
+            longitude: nurseLocation ? nurseLocation.longitude : (booking?.patientLng || 77.2090),
             latitudeDelta: 0.05,
             longitudeDelta: 0.05,
           }}

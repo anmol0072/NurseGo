@@ -3,7 +3,7 @@ import { View, Text, TextInput, TouchableOpacity, ScrollView, Alert, KeyboardAvo
 import { SafeAreaView } from 'react-native-safe-area-context';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
-const BASE_URL = process.env.EXPO_PUBLIC_API_URL || 'http://localhost:3000';
+const BASE_URL = process.env.EXPO_PUBLIC_API_URL || 'https://nursenow.onrender.com';
 const API_URL = `${BASE_URL}/api/auth`;
 
 export default function RegistrationScreen({ route, navigation }: any) {
@@ -55,7 +55,7 @@ export default function RegistrationScreen({ route, navigation }: any) {
       if (res.ok && data.success) {
         // Save token
         await AsyncStorage.setItem('token', data.token);
-        await AsyncStorage.setItem('user', JSON.stringify(data.user));
+        await AsyncStorage.setItem('user', JSON.stringify({ ...data.user, token: data.token }));
 
         showAlert('Success', `Account created successfully!`);
         

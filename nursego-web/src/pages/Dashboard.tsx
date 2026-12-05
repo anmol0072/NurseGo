@@ -48,6 +48,22 @@ export default function Dashboard() {
       );
     }
 
+    // Fetch initial live nurses from DB
+    fetch('https://nursenow.onrender.com/api/bookings/nearby-nurses')
+      .then(res => res.json())
+      .then(data => {
+        if (data.success && Array.isArray(data.nurses)) {
+          const initial: Record<string, { lat: number; lng: number; name?: string }> = {};
+          data.nurses.forEach((n: any) => {
+            if (typeof n.latitude === 'number' && typeof n.longitude === 'number') {
+              initial[n.nurseId || n.id] = { lat: n.latitude, lng: n.longitude, name: n.name };
+            }
+          });
+          setNearbyNurses(initial);
+        }
+      })
+      .catch(err => console.error('Failed to load nearby nurses', err));
+
     // Connect to WebSocket for nearby nurses
     const socket = io('https://nursenow.onrender.com');
     socket.emit('join_global_patients');
@@ -55,8 +71,17 @@ export default function Dashboard() {
     socket.on('nearby_nurse_update', (data) => {
       setNearbyNurses(prev => ({
         ...prev,
-        [data.nurseId]: { lat: data.latitude, lng: data.longitude }
+        [data.nurseId]: { lat: data.latitude, lng: data.longitude, name: data.name }
       }));
+    });
+
+    socket.on('nearby_nurse_offline', (data) => {
+      if (!data?.nurseId) return;
+      setNearbyNurses(prev => {
+        const copy = { ...prev };
+        delete copy[data.nurseId];
+        return copy;
+      });
     });
 
     // Fetch dynamic services

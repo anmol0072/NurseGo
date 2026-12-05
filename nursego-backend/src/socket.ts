@@ -12,16 +12,22 @@ export const initSocket = (server: HttpServer) => {
   });
 
   io.on('connection', (socket) => {
-    console.log("Socket connected: ${socket.id}");
+    console.log(`Socket connected: ${socket.id}`);
+
+    socket.on('join_room', (room: string) => {
+      if (room) {
+        socket.join(room);
+      }
+    });
 
     socket.on('join_nurse_room', () => {
       socket.join('nurses');
-      console.log("Socket ${socket.id} joined nurses room");
+      console.log(`Socket ${socket.id} joined nurses room`);
     });
 
     socket.on('join_patient_room', (patientId: string) => {
-      socket.join("patient_${patientId}");
-      console.log("Socket ${socket.id} joined patient room: ${patientId}");
+      socket.join(`patient_${patientId}`);
+      console.log(`Socket ${socket.id} joined patient room: ${patientId}`);
     });
 
     socket.on('join_booking_room', (bookingId: string) => {
@@ -35,7 +41,7 @@ export const initSocket = (server: HttpServer) => {
     });
 
     // Nurse broadcasts their location before being booked
-    socket.on('idle_nurse_location', (data: { nurseId: string; latitude: number; longitude: number }) => {
+    socket.on('idle_nurse_location', (data: { nurseId: string; name?: string; skills?: string; rating?: number; experience?: number; latitude: number; longitude: number }) => {
       io.to('global_patients').emit('nearby_nurse_update', data);
     });
 
@@ -48,7 +54,7 @@ export const initSocket = (server: HttpServer) => {
     });
 
     socket.on('disconnect', () => {
-      console.log("Socket disconnected: ${socket.id}");
+      console.log(`Socket disconnected: ${socket.id}`);
     });
   });
 

@@ -21,7 +21,7 @@ export default function HealthRecordsScreen({ navigation }: any) {
       const user = userStr ? JSON.parse(userStr) : null;
       const token = user?.token;
 
-      const BASE_URL = process.env.EXPO_PUBLIC_API_URL || 'http://localhost:3000';
+      const BASE_URL = process.env.EXPO_PUBLIC_API_URL || 'https://nursenow.onrender.com';
       
       const res = await fetch(`${BASE_URL}/api/bookings/patient`, {
         headers: { 'Authorization': `Bearer ${token}` }
@@ -70,7 +70,7 @@ export default function HealthRecordsScreen({ navigation }: any) {
       setLoading(true);
       const userStr = await AsyncStorage.getItem('user');
       const user = userStr ? JSON.parse(userStr) : null;
-      const BASE_URL = process.env.EXPO_PUBLIC_API_URL || 'http://localhost:3000';
+      const BASE_URL = process.env.EXPO_PUBLIC_API_URL || 'https://nursenow.onrender.com';
 
       const formData = new FormData();
       formData.append('prescription', {

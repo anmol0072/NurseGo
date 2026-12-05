@@ -16,12 +16,14 @@ const upload_routes_1 = __importDefault(require("./routes/upload.routes"));
 const settings_routes_1 = __importDefault(require("./routes/settings.routes"));
 const services_routes_1 = __importDefault(require("./routes/services.routes"));
 const documents_routes_1 = __importDefault(require("./routes/documents.routes"));
+const admin_routes_1 = __importDefault(require("./routes/admin.routes"));
 const app = (0, express_1.default)();
 const PORT = process.env.PORT || 3000;
 app.use((0, cors_1.default)());
 app.use(express_1.default.json());
 // API Routes
 app.use('/uploads', express_1.default.static(path_1.default.join(__dirname, '../uploads')));
+app.use('/api/admin', admin_routes_1.default);
 app.use('/api/auth', auth_routes_1.default);
 app.use('/api/payments', payments_routes_1.default);
 app.use('/api/bookings', bookings_routes_1.default);
