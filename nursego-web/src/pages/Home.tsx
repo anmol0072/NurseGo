@@ -104,11 +104,8 @@ function Home() {
             <div className="hidden md:flex space-x-8 items-center">
               <a href="#services" className="text-slate-600 hover:text-blue-600 font-medium">Services</a>
               <a href="#how-it-works" className="text-slate-600 hover:text-blue-600 font-medium">How it Works</a>
-              <a href="#download" className="text-slate-600 hover:text-blue-600 font-medium">Download App</a>
-              <div className="flex gap-2">
-                <a href="/login?role=PATIENT" className="text-blue-600 hover:text-blue-700 font-medium border border-blue-600 px-4 py-1.5 rounded-full text-sm">Patient Login</a>
-                <a href="/login?role=NURSE" className="text-slate-700 hover:text-slate-900 font-medium border border-slate-300 px-4 py-1.5 rounded-full text-sm">Nurse Login</a>
-              </div>
+              <a href="#faq" className="text-slate-600 hover:text-blue-600 font-medium">FAQ</a>
+              <a href="#download" className="bg-blue-600 hover:bg-blue-700 text-white font-medium px-5 py-2 rounded-full text-sm transition-colors">Download App</a>
             </div>
 
             {/* Mobile Menu Button */}
@@ -126,11 +123,8 @@ function Home() {
             <div className="flex flex-col space-y-4 mt-4">
               <a href="#services" onClick={() => setIsMobileMenuOpen(false)} className="text-slate-600 font-medium">Services</a>
               <a href="#how-it-works" onClick={() => setIsMobileMenuOpen(false)} className="text-slate-600 font-medium">How it Works</a>
-              <a href="#download" onClick={() => setIsMobileMenuOpen(false)} className="text-slate-600 font-medium">Download App</a>
-              <div className="flex flex-col gap-3 pt-4 border-t border-slate-100">
-                <a href="/login?role=PATIENT" className="text-blue-600 text-center font-bold border border-blue-600 px-4 py-2 rounded-lg">Patient Login</a>
-                <a href="/login?role=NURSE" className="text-slate-700 text-center font-bold border border-slate-300 px-4 py-2 rounded-lg bg-slate-50">Nurse Login</a>
-              </div>
+              <a href="#faq" onClick={() => setIsMobileMenuOpen(false)} className="text-slate-600 font-medium">FAQ</a>
+              <a href="#download" onClick={() => setIsMobileMenuOpen(false)} className="bg-blue-600 text-white text-center font-bold px-4 py-2.5 rounded-lg">Download App</a>
             </div>
           </div>
         )}
@@ -209,13 +203,18 @@ function Home() {
           <h2 className="text-3xl lg:text-4xl font-bold mb-6">Ready to Experience Healthcare at Home?</h2>
           <p className="text-blue-100 text-lg mb-10">Download the NurseGo app today and bring the clinic to your living room.</p>
           <div className="flex justify-center gap-4">
-             <button className="bg-black hover:bg-slate-900 text-white px-8 py-4 rounded-xl font-medium flex items-center gap-3 transition-colors">
+             <a
+               href="https://play.google.com/store/apps/details?id=com.nursego.official"
+               target="_blank"
+               rel="noopener noreferrer"
+               className="bg-black hover:bg-slate-900 text-white px-8 py-4 rounded-xl font-medium flex items-center gap-3 transition-colors"
+             >
                <Download className="h-6 w-6" />
                <div className="text-left">
                  <div className="text-xs">GET IT ON</div>
                  <div className="text-lg font-bold leading-none">Google Play</div>
                </div>
-             </button>
+             </a>
           </div>
         </div>
       </section>
