@@ -1,7 +1,8 @@
 
 import { useState, useEffect } from 'react';
-import { Stethoscope, Activity, FileText, Download, ChevronRight, Menu, X, ChevronDown } from 'lucide-react';
+import { Stethoscope, Activity, FileText, Download, ChevronRight, ChevronDown, HeartPulse, ShieldPlus, HeartHandshake } from 'lucide-react';
 import { faqs } from '../faqData';
+import { Navbar, Footer } from '../components/SiteChrome';
 
 const AccordionItem = ({ question, answer }: { question: string, answer: string }) => {
   const [isOpen, setIsOpen] = useState(false);
@@ -87,48 +88,10 @@ function HeroSlideshow() {
 }
 
 function Home() {
-  const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
-
   return (
     <div className="min-h-screen bg-slate-50 font-sans text-slate-800 flex flex-col">
       {/* Navigation */}
-      <nav className="bg-white shadow-sm sticky top-0 z-50">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="flex justify-between h-16 items-center">
-            <div className="flex items-center gap-2">
-              <img src="/nursego_logo.png" alt="NurseGo Logo" className="h-8 w-auto object-contain" />
-              <span className="font-bold text-2xl"><span className="text-blue-600">Nurse</span><span className="text-green-500">Go</span></span>
-            </div>
-            
-            {/* Desktop Menu */}
-            <div className="hidden md:flex space-x-8 items-center">
-              <a href="#services" className="text-slate-600 hover:text-blue-600 font-medium">Services</a>
-              <a href="#how-it-works" className="text-slate-600 hover:text-blue-600 font-medium">How it Works</a>
-              <a href="#faq" className="text-slate-600 hover:text-blue-600 font-medium">FAQ</a>
-              <a href="#download" className="bg-blue-600 hover:bg-blue-700 text-white font-medium px-5 py-2 rounded-full text-sm transition-colors">Download App</a>
-            </div>
-
-            {/* Mobile Menu Button */}
-            <div className="md:hidden flex items-center">
-              <button onClick={() => setIsMobileMenuOpen(!isMobileMenuOpen)} className="text-slate-600">
-                {isMobileMenuOpen ? <X className="h-6 w-6" /> : <Menu className="h-6 w-6" />}
-              </button>
-            </div>
-          </div>
-        </div>
-        
-        {/* Mobile Menu Panel */}
-        {isMobileMenuOpen && (
-          <div className="md:hidden bg-white border-t border-slate-100 px-4 pt-2 pb-6 shadow-lg absolute w-full">
-            <div className="flex flex-col space-y-4 mt-4">
-              <a href="#services" onClick={() => setIsMobileMenuOpen(false)} className="text-slate-600 font-medium">Services</a>
-              <a href="#how-it-works" onClick={() => setIsMobileMenuOpen(false)} className="text-slate-600 font-medium">How it Works</a>
-              <a href="#faq" onClick={() => setIsMobileMenuOpen(false)} className="text-slate-600 font-medium">FAQ</a>
-              <a href="#download" onClick={() => setIsMobileMenuOpen(false)} className="bg-blue-600 text-white text-center font-bold px-4 py-2.5 rounded-lg">Download App</a>
-            </div>
-          </div>
-        )}
-      </nav>
+      <Navbar isHome />
 
       {/* Hero Slideshow Section */}
       <HeroSlideshow />
@@ -140,7 +103,7 @@ function Home() {
             <h2 className="text-3xl font-bold text-slate-900 mb-4">Complete Medical Care at Home</h2>
             <p className="text-lg text-slate-600 max-w-2xl mx-auto">From post-consultation procedures to diagnostic testing, we bring the clinic to you.</p>
           </div>
-          <div className="grid md:grid-cols-3 gap-8">
+          <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-8">
             <div className="bg-slate-50 rounded-2xl p-8 border border-slate-100 hover:shadow-lg transition-shadow">
               <div className="h-14 w-14 bg-blue-100 rounded-xl flex items-center justify-center mb-6">
                 <Stethoscope className="h-7 w-7 text-blue-600" />
@@ -161,6 +124,27 @@ function Home() {
               </div>
               <h3 className="text-xl font-bold text-slate-900 mb-3">Radiology</h3>
               <p className="text-slate-600 mb-4">No need to travel with a fracture. We bring portable X-ray machines to your home for safe and quick imaging.</p>
+            </div>
+            <div className="bg-slate-50 rounded-2xl p-8 border border-slate-100 hover:shadow-lg transition-shadow">
+              <div className="h-14 w-14 bg-emerald-100 rounded-xl flex items-center justify-center mb-6">
+                <HeartPulse className="h-7 w-7 text-emerald-600" />
+              </div>
+              <h3 className="text-xl font-bold text-slate-900 mb-3">Physiotherapy</h3>
+              <p className="text-slate-600 mb-4">Personalized home physiotherapy sessions for joint pain, sports injuries, stroke recovery, and orthopedic rehabilitation.</p>
+            </div>
+            <div className="bg-slate-50 rounded-2xl p-8 border border-slate-100 hover:shadow-lg transition-shadow">
+              <div className="h-14 w-14 bg-rose-100 rounded-xl flex items-center justify-center mb-6">
+                <ShieldPlus className="h-7 w-7 text-rose-600" />
+              </div>
+              <h3 className="text-xl font-bold text-slate-900 mb-3">Post-Operative Care</h3>
+              <p className="text-slate-600 mb-4">Dedicated surgical recovery at home with sterile dressing changes, suture/staple removal, pain & IV therapy, and vitals tracking.</p>
+            </div>
+            <div className="bg-slate-50 rounded-2xl p-8 border border-slate-100 hover:shadow-lg transition-shadow">
+              <div className="h-14 w-14 bg-amber-100 rounded-xl flex items-center justify-center mb-6">
+                <HeartHandshake className="h-7 w-7 text-amber-600" />
+              </div>
+              <h3 className="text-xl font-bold text-slate-900 mb-3">Elderly Care</h3>
+              <p className="text-slate-600 mb-4">Compassionate senior support at home including daily vitals monitoring, medication management, feeding tube care, and mobility assistance.</p>
             </div>
           </div>
         </div>
@@ -242,31 +226,7 @@ function Home() {
       </section>
 
       {/* Footer */}
-      <footer className="bg-white py-12 border-t border-slate-200">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 text-center md:text-left">
-           <div className="grid md:grid-cols-3 gap-8">
-              <div>
-                <div className="flex items-center gap-2 justify-center md:justify-start mb-4">
-                  <img src="/nursego_logo.png" alt="NurseGo Logo" className="h-6 w-auto object-contain" />
-                  <span className="font-bold text-xl"><span className="text-blue-600">Nurse</span><span className="text-green-500">Go</span></span>
-                </div>
-                <p className="text-slate-500 text-sm">NurseGO Healthcare Company.<br/>Professional medical care at your doorstep.</p>
-              </div>
-              <div>
-                <h4 className="font-bold text-slate-900 mb-4">Contact Us</h4>
-                <p className="text-slate-500 text-sm mb-2">Email: nursegohealthcarecompany@gmail.com</p>
-                <p className="text-slate-500 text-sm">WhatsApp: +91 7814012460</p>
-              </div>
-              <div>
-                <h4 className="font-bold text-slate-900 mb-4">Join as a Nurse</h4>
-                <p className="text-slate-500 text-sm mb-4">Upload your medical license and ID via our app to start earning.</p>
-              </div>
-           </div>
-           <div className="mt-12 pt-8 border-t border-slate-100 text-center text-slate-400 text-sm">
-             © 2026 NurseGo Healthcare Company. All rights reserved.
-           </div>
-        </div>
-      </footer>
+      <Footer />
 
       {/* Floating WhatsApp Button */}
       <a 
