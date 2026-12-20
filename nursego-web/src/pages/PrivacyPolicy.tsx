@@ -1,4 +1,5 @@
 import { LegalPageLayout, type PolicySection } from '../components/LegalPageLayout';
+import { PageMeta } from '../components/PageMeta';
 
 const PRIVACY_SECTIONS: PolicySection[] = [
   {
@@ -73,12 +74,19 @@ const PRIVACY_SECTIONS: PolicySection[] = [
 
 export default function PrivacyPolicy() {
   return (
-    <LegalPageLayout
-      title="Privacy Policy"
-      subtitle="NurseGo Healthcare Company • Last Updated: 2026"
-      intro="This Privacy Policy describes how NurseGo Healthcare Company handles personal, medical, location, and payment information across the NurseGo website and mobile application."
-      sections={PRIVACY_SECTIONS}
-      closing="By creating an account, booking a healthcare service, or otherwise using the NurseGo Platform, you acknowledge that you have read, understood, and agreed to this Privacy Policy."
-    />
+    <>
+      <PageMeta
+        title="Privacy Policy | NurseGo Healthcare Company"
+        description="Read the NurseGo Healthcare Company Privacy Policy explaining how patient personal, health, location, and payment information is protected."
+        canonicalPath="/privacy-policy"
+      />
+      <LegalPageLayout
+        title="Privacy Policy"
+        subtitle="NurseGo Healthcare Company • Last Updated: 2026"
+        intro="This Privacy Policy describes how NurseGo Healthcare Company handles personal, medical, location, and payment information across the NurseGo website and mobile application."
+        sections={PRIVACY_SECTIONS}
+        closing="By creating an account, booking a healthcare service, or otherwise using the NurseGo Platform, you acknowledge that you have read, understood, and agreed to this Privacy Policy."
+      />
+    </>
   );
 }

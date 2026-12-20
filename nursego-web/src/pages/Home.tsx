@@ -3,6 +3,7 @@ import { useState, useEffect } from 'react';
 import { Stethoscope, Activity, FileText, Download, ChevronRight, ChevronDown, HeartPulse, ShieldPlus, HeartHandshake } from 'lucide-react';
 import { faqs } from '../faqData';
 import { Navbar, Footer } from '../components/SiteChrome';
+import { PageMeta } from '../components/PageMeta';
 
 const AccordionItem = ({ question, answer }: { question: string, answer: string }) => {
   const [isOpen, setIsOpen] = useState(false);
@@ -90,9 +91,15 @@ function HeroSlideshow() {
 function Home() {
   return (
     <div className="min-h-screen bg-slate-50 font-sans text-slate-800 flex flex-col">
+      <PageMeta
+        title="NurseGo Healthcare Company | Home Nursing, Physiotherapy & Lab Care"
+        description="Book verified nurses, physiotherapists, elderly care specialists, blood tests, and portable X-rays at home with NurseGo in Chandigarh, Panchkula, Zirakpur, Kharar, and Mohali."
+        canonicalPath="/"
+      />
       {/* Navigation */}
       <Navbar isHome />
 
+      <main className="flex-1">
       {/* Hero Slideshow Section */}
       <HeroSlideshow />
 
@@ -224,6 +231,7 @@ function Home() {
           </div>
         </div>
       </section>
+      </main>
 
       {/* Footer */}
       <Footer />
@@ -233,6 +241,7 @@ function Home() {
         href="https://wa.me/917814012460" 
         target="_blank" 
         rel="noopener noreferrer"
+        aria-label="Chat with NurseGo on WhatsApp"
         className="fixed bottom-6 right-6 bg-green-500 text-white p-4 rounded-full shadow-lg hover:bg-green-600 transition-colors z-50 flex items-center justify-center group"
       >
         <svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" fill="currentColor" viewBox="0 0 16 16">

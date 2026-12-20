@@ -1,0 +1,30 @@
+# NurseGo Healthcare Company
+
+> On-demand home nursing, physiotherapy, post-operative care, elderly care, diagnostic blood sample collection, and portable X-ray services at your doorstep.
+
+NurseGo is a technology-enabled home healthcare platform serving Chandigarh, Panchkula, Zirakpur, Kharar, and Mohali (Tricity, Punjab, India). Patients book verified nurses, physiotherapists, and diagnostic partners through the NurseGo Android mobile app or official support channels.
+
+## Core Services
+- **Medical Procedures at Home:** IV & IM injections, intravenous fluid therapy, catheterization, Ryle's tube insertion and feeding care, nebulization, and sterile wound dressing.
+- **Physiotherapy:** Home sessions for joint pain, sports injuries, stroke recovery, and orthopedic rehabilitation.
+- **Post-Operative Care:** Surgical recovery support, dressing changes, suture/staple removal, drain care, and vitals monitoring.
+- **Elderly Care:** Daily vitals tracking, medication management, feeding support, and mobility assistance for senior citizens.
+- **Laboratory Services:** Home blood sample collection with digital lab reports delivered via partner laboratories.
+- **Portable Radiology (X-Ray):** Home X-ray imaging through partnered diagnostic providers.
+
+## How Booking Works
+1. Download the NurseGo app from Google Play (`https://play.google.com/store/apps/details?id=com.nursego.official`).
+2. Upload a valid doctor's prescription when clinically required.
+3. Track your verified healthcare professional arriving via live GPS.
+4. Receive licensed medical care in the comfort of your home.
+
+## Contact & Links
+- Website: https://nurse-go.vercel.app
+- Android App: https://play.google.com/store/apps/details?id=com.nursego.official
+- WhatsApp / Phone: +91 7814012460 (https://wa.me/917814012460)
+- Email: nursegohealthcarecompany@gmail.com
+- Terms & Conditions: https://nurse-go.vercel.app/terms
+- Privacy Policy: https://nurse-go.vercel.app/privacy-policy
+
+## Important Medical Notice
+NurseGo is not an emergency medical service or ambulance operator. For life-threatening emergencies, contact local emergency services or visit the nearest hospital immediately.

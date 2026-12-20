@@ -1,4 +1,5 @@
 import { LegalPageLayout, type PolicySection } from '../components/LegalPageLayout';
+import { PageMeta } from '../components/PageMeta';
 
 const TERMS_SECTIONS: PolicySection[] = [
   {
@@ -137,12 +138,19 @@ const TERMS_SECTIONS: PolicySection[] = [
 
 export default function Terms() {
   return (
-    <LegalPageLayout
-      title="Terms and Conditions"
-      subtitle="NurseGo Healthcare Company • Last Updated: 2026"
-      intro='These Terms and Conditions ("Terms") govern the use of the NurseGo mobile application, website, and related services ("Platform"). By registering, booking any healthcare service, ordering medicines, or availing laboratory services through NurseGo, you agree to these Terms.'
-      sections={TERMS_SECTIONS}
-      closing="By creating an account, booking a service, ordering medicines, or using the NurseGo Platform, you confirm that you have read, understood, and agreed to these Terms and Conditions."
-    />
+    <>
+      <PageMeta
+        title="Terms and Conditions | NurseGo Healthcare Company"
+        description="Read NurseGo Healthcare Company Terms and Conditions covering home nursing, physiotherapy, post-operative care, elderly care, prescriptions, cancellations, and platform policies."
+        canonicalPath="/terms"
+      />
+      <LegalPageLayout
+        title="Terms and Conditions"
+        subtitle="NurseGo Healthcare Company • Last Updated: 2026"
+        intro='These Terms and Conditions ("Terms") govern the use of the NurseGo mobile application, website, and related services ("Platform"). By registering, booking any healthcare service, ordering medicines, or availing laboratory services through NurseGo, you agree to these Terms.'
+        sections={TERMS_SECTIONS}
+        closing="By creating an account, booking a service, ordering medicines, or using the NurseGo Platform, you confirm that you have read, understood, and agreed to these Terms and Conditions."
+      />
+    </>
   );
 }
