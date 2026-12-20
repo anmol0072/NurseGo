@@ -1,6 +1,6 @@
 'use client';
 import { useState, useEffect } from 'react';
-import { ShieldCheck, Loader2, Pencil, Ban, CheckCircle, MapPin, Search, ExternalLink, Compass } from 'lucide-react';
+import { ShieldCheck, Loader2, Pencil, Ban, CheckCircle, MapPin, Search, ExternalLink, Compass, Trash2 } from 'lucide-react';
 import { adminFetch } from '@/lib/api';
 
 interface Nurse {
@@ -103,6 +103,25 @@ export default function NursesDatabasePage() {
         body: JSON.stringify({ isBlacklisted: !nurse.isBlacklisted }),
       });
       if (res.ok) await fetchNurses();
+    } finally {
+      setProcessingId(null);
+    }
+  };
+
+  const handleDeleteNurse = async (nurse: Nurse) => {
+    if (!confirm(`Permanently remove ${nurse.name || nurse.email || nurse.phone || 'this nurse'}? This cannot be undone.`)) {
+      return;
+    }
+    setProcessingId(nurse.id);
+    try {
+      const res = await adminFetch(`/api/admin/users/${nurse.id}`, { method: 'DELETE' });
+      const data = await res.json();
+      if (data.success) {
+        if (editing?.id === nurse.id) setEditing(null);
+        await fetchNurses();
+      } else {
+        alert(data.message || 'Delete failed');
+      }
     } finally {
       setProcessingId(null);
     }
@@ -334,6 +353,14 @@ export default function NursesDatabasePage() {
                           </>
                         )}
                       </button>
+                      <button
+                        onClick={() => handleDeleteNurse(nurse)}
+                        disabled={processingId === nurse.id}
+                        className="inline-flex items-center px-2.5 py-1.5 text-xs font-semibold rounded-lg bg-red-600 hover:bg-red-700 text-white"
+                        title="Delete Nurse Account"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
                     </td>
                   </tr>
                 );
@@ -473,6 +500,13 @@ export default function NursesDatabasePage() {
             </div>
 
             <div className="flex gap-3 pt-3">
+              <button
+                type="button"
+                onClick={() => handleDeleteNurse(editing)}
+                className="px-4 py-2.5 bg-red-50 hover:bg-red-100 rounded-lg text-sm font-semibold text-red-600"
+              >
+                Delete
+              </button>
               <button
                 type="button"
                 onClick={() => setEditing(null)}

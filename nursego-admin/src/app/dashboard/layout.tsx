@@ -2,7 +2,7 @@
 import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import { Settings, Activity, Users, ShieldCheck, CalendarCheck, LogOut, LayoutDashboard } from 'lucide-react';
+import { Settings, Activity, Users, ShieldCheck, ShieldAlert, CalendarCheck, LogOut, LayoutDashboard } from 'lucide-react';
 import { clearAdminToken, getAdminToken } from '@/lib/api';
 
 const NAV_ITEMS = [
@@ -11,6 +11,7 @@ const NAV_ITEMS = [
   { href: '/dashboard/patients', label: 'Patients Database', icon: Users },
   { href: '/dashboard/bookings', label: 'Bookings & Telehealth', icon: CalendarCheck },
   { href: '/dashboard/services', label: 'Services & Pricing', icon: Settings },
+  { href: '/dashboard/moderation', label: 'Reviews & Docs', icon: ShieldAlert },
 ];
 
 export default function DashboardLayout({ children }: { children: React.ReactNode }) {

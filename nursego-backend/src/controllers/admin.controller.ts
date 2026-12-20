@@ -145,6 +145,7 @@ export const getAllPatients = async (req: Request, res: Response): Promise<void>
         name: true,
         phone: true,
         email: true,
+        role: true,
         uhid: true,
         age: true,
         gender: true,
@@ -154,6 +155,7 @@ export const getAllPatients = async (req: Request, res: Response): Promise<void>
         weight: true,
         abhaId: true,
         isSubscribed: true,
+        isBlacklisted: true,
         walletBalance: true,
         createdAt: true,
         updatedAt: true,
@@ -194,8 +196,30 @@ export const updateNurseStatus = async (req: Request, res: Response): Promise<vo
     if (typeof isVerified === 'boolean') data.isVerified = isVerified;
     if (typeof backgroundVerified === 'boolean') data.backgroundVerified = backgroundVerified;
     if (typeof isBlacklisted === 'boolean') data.isBlacklisted = isBlacklisted;
+    if (isBlacklisted === true) {
+      data.currentLat = null;
+      data.currentLng = null;
+    }
 
     const updated = await prisma.user.update({ where: { id }, data });
+    if (updated.role === 'NURSE') {
+      try {
+        const io = require('../socket').getIO();
+        if (updated.isVerified && !updated.isBlacklisted && typeof updated.currentLat === 'number' && typeof updated.currentLng === 'number') {
+          io.to('global_patients').emit('nearby_nurse_update', {
+            nurseId: updated.id,
+            name: updated.name || 'Certified Nurse',
+            skills: updated.skills || 'Registered Nurse',
+            experience: updated.experience || 1,
+            rating: updated.rating || 4.8,
+            latitude: updated.currentLat,
+            longitude: updated.currentLng,
+          });
+        } else {
+          io.to('global_patients').emit('nearby_nurse_offline', { nurseId: updated.id });
+        }
+      } catch {}
+    }
     res.json({ success: true, data: updated });
   } catch (error) {
     console.error('Update Nurse Status Error:', error);
@@ -241,7 +265,13 @@ export const updateUserByAdmin = async (req: Request, res: Response): Promise<vo
     if (typeof isSubscribed === 'boolean') data.isSubscribed = isSubscribed;
     if (walletBalance !== undefined && walletBalance !== '') data.walletBalance = Number(walletBalance);
     if (typeof isVerified === 'boolean') data.isVerified = isVerified;
-    if (typeof isBlacklisted === 'boolean') data.isBlacklisted = isBlacklisted;
+    if (typeof isBlacklisted === 'boolean') {
+      data.isBlacklisted = isBlacklisted;
+      if (isBlacklisted) {
+        data.currentLat = null;
+        data.currentLng = null;
+      }
+    }
     if (skills !== undefined) data.skills = skills || null;
     if (experience !== undefined && experience !== '') data.experience = Number(experience);
     if (incRegistrationNumber !== undefined) data.incRegistrationNumber = incRegistrationNumber?.trim() || null;
@@ -343,5 +373,206 @@ export const getAllTelehealth = async (req: Request, res: Response): Promise<voi
   } catch (error) {
     console.error('Admin Telehealth Error:', error);
     res.status(500).json({ success: false, message: 'Failed to load telehealth consults' });
+  }
+};
+
+export const deleteUserByAdmin = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const id = String(req.params.id);
+    await prisma.$transaction(async (tx) => {
+      await tx.booking.updateMany({ where: { nurseId: id }, data: { nurseId: null } });
+      await tx.telehealthConsult.updateMany({ where: { nurseId: id }, data: { nurseId: null } });
+
+      const patientBookings = await tx.booking.findMany({ where: { patientId: id }, select: { id: true } });
+      const bookingIds = patientBookings.map((b) => b.id);
+      if (bookingIds.length > 0) {
+        await tx.treatmentReport.deleteMany({ where: { bookingId: { in: bookingIds } } });
+        await tx.review.deleteMany({ where: { bookingId: { in: bookingIds } } });
+        await tx.booking.deleteMany({ where: { id: { in: bookingIds } } });
+      }
+
+      await tx.telehealthConsult.deleteMany({ where: { patientId: id } });
+      await tx.review.deleteMany({ where: { nurseId: id } });
+      await tx.document.deleteMany({ where: { userId: id } });
+      await tx.savedAddress.deleteMany({ where: { userId: id } });
+      await tx.familyMember.deleteMany({ where: { userId: id } });
+      await tx.user.delete({ where: { id } });
+    });
+
+    try {
+      const io = require('../socket').getIO();
+      io.to('global_patients').emit('nearby_nurse_offline', { nurseId: id });
+    } catch {}
+
+    res.json({ success: true, message: 'User removed permanently' });
+  } catch (error: any) {
+    console.error('Admin Delete User Error:', error);
+    res.status(500).json({ success: false, message: error?.message || 'Failed to remove user' });
+  }
+};
+
+export const updateBookingByAdmin = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const id = String(req.params.id);
+    const { status, paymentStatus, paymentMethod, nurseId, totalAmount, address, scheduledDate, scheduledTime } = req.body;
+    const data: Record<string, any> = {};
+    if (status !== undefined) data.status = status;
+    if (paymentStatus !== undefined) data.paymentStatus = paymentStatus;
+    if (paymentMethod !== undefined) data.paymentMethod = paymentMethod || null;
+    if (nurseId !== undefined) data.nurseId = nurseId || null;
+    if (totalAmount !== undefined && totalAmount !== '') data.totalAmount = Number(totalAmount);
+    if (address !== undefined) data.address = address || null;
+    if (scheduledDate !== undefined) data.scheduledDate = scheduledDate || null;
+    if (scheduledTime !== undefined) data.scheduledTime = scheduledTime || null;
+
+    const updated = await prisma.booking.update({
+      where: { id },
+      data,
+      include: {
+        patient: { select: { id: true, name: true, phone: true, email: true } },
+        nurse: { select: { id: true, name: true, phone: true } },
+        service: true,
+      },
+    });
+
+    if (updated.status === 'CANCELLED' || updated.status === 'ACCEPTED') {
+      try {
+        const io = require('../socket').getIO();
+        io.to('nurses').emit('booking_removed', updated.id);
+      } catch {}
+    }
+
+    res.json({ success: true, data: updated });
+  } catch (error: any) {
+    console.error('Admin Update Booking Error:', error);
+    res.status(500).json({ success: false, message: error?.message || 'Failed to update booking' });
+  }
+};
+
+export const deleteBookingByAdmin = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const id = String(req.params.id);
+    await prisma.$transaction(async (tx) => {
+      await tx.treatmentReport.deleteMany({ where: { bookingId: id } });
+      await tx.review.deleteMany({ where: { bookingId: id } });
+      await tx.booking.delete({ where: { id } });
+    });
+    res.json({ success: true, message: 'Booking deleted' });
+  } catch (error: any) {
+    console.error('Admin Delete Booking Error:', error);
+    res.status(500).json({ success: false, message: error?.message || 'Failed to delete booking' });
+  }
+};
+
+export const updateTelehealthByAdmin = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const id = String(req.params.id);
+    const { status, nurseId, advice, nurseNotes, preferredDate, preferredSlot } = req.body;
+    const data: Record<string, any> = {};
+    if (status !== undefined) data.status = status;
+    if (nurseId !== undefined) data.nurseId = nurseId || null;
+    if (advice !== undefined) data.advice = advice || null;
+    if (nurseNotes !== undefined) data.nurseNotes = nurseNotes || null;
+    if (preferredDate !== undefined) data.preferredDate = preferredDate;
+    if (preferredSlot !== undefined) data.preferredSlot = preferredSlot;
+
+    const updated = await prisma.telehealthConsult.update({
+      where: { id },
+      data,
+      include: {
+        patient: { select: { id: true, name: true, phone: true, email: true } },
+        nurse: { select: { id: true, name: true, phone: true } },
+      },
+    });
+
+    try {
+      const io = require('../socket').getIO();
+      io.emit('telehealth_updated', updated);
+    } catch {}
+
+    res.json({ success: true, data: updated });
+  } catch (error: any) {
+    console.error('Admin Update Telehealth Error:', error);
+    res.status(500).json({ success: false, message: error?.message || 'Failed to update consultation' });
+  }
+};
+
+export const deleteTelehealthByAdmin = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const id = String(req.params.id);
+    await prisma.telehealthConsult.delete({ where: { id } });
+    res.json({ success: true, message: 'Consultation deleted' });
+  } catch (error: any) {
+    console.error('Admin Delete Telehealth Error:', error);
+    res.status(500).json({ success: false, message: error?.message || 'Failed to delete consultation' });
+  }
+};
+
+export const getAllReviews = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const reviews = await prisma.review.findMany({
+      include: {
+        nurse: { select: { id: true, name: true, email: true } },
+        booking: {
+          select: {
+            id: true,
+            service: { select: { name: true } },
+            patient: { select: { id: true, name: true, phone: true } },
+          },
+        },
+      },
+      orderBy: { createdAt: 'desc' },
+      take: 200,
+    });
+    res.json({ success: true, data: reviews });
+  } catch (error) {
+    console.error('Admin Reviews Error:', error);
+    res.status(500).json({ success: false, message: 'Failed to load reviews' });
+  }
+};
+
+export const deleteReviewByAdmin = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const id = String(req.params.id);
+    const review = await prisma.review.findUnique({ where: { id } });
+    if (!review) {
+      res.status(404).json({ success: false, message: 'Review not found' });
+      return;
+    }
+    await prisma.review.delete({ where: { id } });
+    const remaining = await prisma.review.findMany({ where: { nurseId: review.nurseId }, select: { rating: true } });
+    const avg = remaining.length > 0 ? remaining.reduce((sum, r) => sum + r.rating, 0) / remaining.length : 0;
+    await prisma.user.update({ where: { id: review.nurseId }, data: { rating: avg } });
+    res.json({ success: true, message: 'Review deleted' });
+  } catch (error: any) {
+    console.error('Admin Delete Review Error:', error);
+    res.status(500).json({ success: false, message: error?.message || 'Failed to delete review' });
+  }
+};
+
+export const getAllDocuments = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const docs = await prisma.document.findMany({
+      include: {
+        user: { select: { id: true, name: true, role: true, email: true, phone: true } },
+      },
+      orderBy: { createdAt: 'desc' },
+      take: 200,
+    });
+    res.json({ success: true, data: docs });
+  } catch (error) {
+    console.error('Admin Documents Error:', error);
+    res.status(500).json({ success: false, message: 'Failed to load documents' });
+  }
+};
+
+export const deleteDocumentByAdmin = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const id = String(req.params.id);
+    await prisma.document.delete({ where: { id } });
+    res.json({ success: true, message: 'Document deleted' });
+  } catch (error: any) {
+    console.error('Admin Delete Document Error:', error);
+    res.status(500).json({ success: false, message: error?.message || 'Failed to delete document' });
   }
 };

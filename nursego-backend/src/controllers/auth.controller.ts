@@ -123,6 +123,11 @@ export const login = async (req: Request, res: Response): Promise<void> => {
       return;
     }
 
+    if (user.isBlacklisted) {
+      res.status(403).json({ success: false, message: 'Account suspended by admin. Contact support.' });
+      return;
+    }
+
     const token = jwt.sign({ userId: user.id, role: user.role }, JWT_SECRET, { expiresIn: '7d' });
 
     res.json({ success: true, message: 'Login successful', token, user });
@@ -166,6 +171,11 @@ export const googleLogin = async (req: Request, res: Response): Promise<void> =>
         where: { id: user.id },
         data: { googleId }
       });
+    }
+
+    if (user.isBlacklisted) {
+      res.status(403).json({ success: false, message: 'Account suspended by admin. Contact support.' });
+      return;
     }
 
     const token = jwt.sign({ userId: user.id, role: user.role }, JWT_SECRET, { expiresIn: '365d' });
@@ -340,6 +350,11 @@ export const verifyOtp = async (req: Request, res: Response): Promise<void> => {
           name: 'New User'
         }
       });
+    }
+
+    if (user.isBlacklisted) {
+      res.status(403).json({ success: false, message: 'Account suspended by admin. Contact support.' });
+      return;
     }
 
     const token = jwt.sign({ userId: user.id, role: user.role }, process.env.JWT_SECRET || 'nursenow_super_secret_key_2026', { expiresIn: '365d' });

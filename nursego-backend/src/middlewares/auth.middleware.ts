@@ -1,9 +1,11 @@
 import { Request, Response, NextFunction } from 'express';
+import { PrismaClient } from '@prisma/client';
 import jwt from 'jsonwebtoken';
 
+const prisma = new PrismaClient();
 const JWT_SECRET = process.env.JWT_SECRET || 'nursenow_super_secret_key_2026';
 
-export const authMiddleware = (req: Request, res: Response, next: NextFunction): void => {
+export const authMiddleware = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
   const token = req.headers.authorization?.split(' ')[1];
 
   if (!token) {
@@ -12,7 +14,21 @@ export const authMiddleware = (req: Request, res: Response, next: NextFunction):
   }
 
   try {
-    const decoded = jwt.verify(token, JWT_SECRET);
+    const decoded = jwt.verify(token, JWT_SECRET) as { userId?: string; role?: string };
+    if (decoded.userId) {
+      const dbUser = await prisma.user.findUnique({
+        where: { id: decoded.userId },
+        select: { id: true, role: true, isBlacklisted: true },
+      });
+      if (!dbUser) {
+        res.status(401).json({ success: false, message: 'Account no longer exists' });
+        return;
+      }
+      if (dbUser.isBlacklisted) {
+        res.status(403).json({ success: false, message: 'Account suspended by admin. Contact support.' });
+        return;
+      }
+    }
     (req as any).user = decoded;
     next();
   } catch (error) {

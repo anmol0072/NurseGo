@@ -1,10 +1,11 @@
 'use client';
 import { useState, useEffect } from 'react';
-import { Loader2, Pencil, Search } from 'lucide-react';
+import { Loader2, Pencil, Search, Ban, CheckCircle, Trash2 } from 'lucide-react';
 import { adminFetch } from '@/lib/api';
 
 interface Patient {
   id: string;
+  role: string;
   name: string | null;
   email: string | null;
   phone: string | null;
@@ -13,6 +14,7 @@ interface Patient {
   allergies: string | null;
   weight: string | null;
   isSubscribed: boolean;
+  isBlacklisted?: boolean;
   walletBalance: number;
   createdAt: string;
   _count?: { patientBookings: number; patientConsults: number; documents: number };
@@ -23,6 +25,7 @@ export default function PatientsDatabasePage() {
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [editing, setEditing] = useState<Patient | null>(null);
+  const [busyId, setBusyId] = useState<string | null>(null);
 
   const fetchPatients = async () => {
     try {
@@ -45,25 +48,63 @@ export default function PatientsDatabasePage() {
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editing) return;
-    const res = await adminFetch(`/api/admin/users/${editing.id}`, {
-      method: 'PATCH',
-      body: JSON.stringify({
-        name: editing.name,
-        email: editing.email,
-        phone: editing.phone,
-        walletBalance: editing.walletBalance,
-        isSubscribed: editing.isSubscribed,
-        bloodType: editing.bloodType,
-        allergies: editing.allergies,
-        weight: editing.weight,
-      }),
-    });
-    const data = await res.json();
-    if (data.success) {
-      setEditing(null);
-      fetchPatients();
-    } else {
-      alert(data.message || 'Update failed');
+    setBusyId(editing.id);
+    try {
+      const res = await adminFetch(`/api/admin/users/${editing.id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({
+          name: editing.name,
+          email: editing.email,
+          phone: editing.phone,
+          role: editing.role,
+          walletBalance: editing.walletBalance,
+          isSubscribed: editing.isSubscribed,
+          isBlacklisted: Boolean(editing.isBlacklisted),
+          bloodType: editing.bloodType,
+          allergies: editing.allergies,
+          weight: editing.weight,
+        }),
+      });
+      const data = await res.json();
+      if (data.success) {
+        setEditing(null);
+        await fetchPatients();
+      } else {
+        alert(data.message || 'Update failed');
+      }
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleToggleSuspend = async (p: Patient) => {
+    setBusyId(p.id);
+    try {
+      const res = await adminFetch(`/api/admin/users/${p.id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ isBlacklisted: !p.isBlacklisted }),
+      });
+      if (res.ok) await fetchPatients();
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleDelete = async (p: Patient) => {
+    if (!confirm(`Permanently delete patient ${p.name || p.email || p.phone || p.id}? Their bookings & records will also be deleted.`)) {
+      return;
+    }
+    setBusyId(p.id);
+    try {
+      const res = await adminFetch(`/api/admin/users/${p.id}`, { method: 'DELETE' });
+      const data = await res.json();
+      if (data.success) {
+        await fetchPatients();
+      } else {
+        alert(data.message || 'Delete failed');
+      }
+    } finally {
+      setBusyId(null);
     }
   };
 
@@ -91,7 +132,7 @@ export default function PatientsDatabasePage() {
       <div className="flex flex-wrap justify-between items-center gap-4 mb-6">
         <div>
           <h1 className="text-3xl font-bold text-slate-900">Patients Database</h1>
-          <p className="text-slate-500 mt-1">All registered patients, Care+ plans, wallet balances & records</p>
+          <p className="text-slate-500 mt-1">Manage patients, Care+ plans, wallet balances, suspensions &amp; account deletion</p>
         </div>
         <div className="relative">
           <Search className="w-4 h-4 text-slate-400 absolute left-3 top-3" />
@@ -109,11 +150,11 @@ export default function PatientsDatabasePage() {
         <table className="w-full text-left">
           <thead className="bg-slate-50 border-b border-slate-200">
             <tr>
-              <th className="px-5 py-4 text-xs font-semibold text-slate-600 uppercase">Patient & Contact</th>
+              <th className="px-5 py-4 text-xs font-semibold text-slate-600 uppercase">Patient &amp; Contact</th>
               <th className="px-5 py-4 text-xs font-semibold text-slate-600 uppercase">UHID / Medical</th>
-              <th className="px-5 py-4 text-xs font-semibold text-slate-600 uppercase">Wallet & Care+</th>
-              <th className="px-5 py-4 text-xs font-semibold text-slate-600 uppercase">Activity</th>
-              <th className="px-5 py-4 text-xs font-semibold text-slate-600 uppercase text-right">Edit</th>
+              <th className="px-5 py-4 text-xs font-semibold text-slate-600 uppercase">Wallet &amp; Care+</th>
+              <th className="px-5 py-4 text-xs font-semibold text-slate-600 uppercase">Activity &amp; Status</th>
+              <th className="px-5 py-4 text-xs font-semibold text-slate-600 uppercase text-right">Moderate</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
@@ -145,17 +186,50 @@ export default function PatientsDatabasePage() {
                       {p.isSubscribed ? 'Care+ Active' : 'Standard'}
                     </span>
                   </td>
-                  <td className="px-5 py-4 text-xs text-slate-600">
-                    <div>{p._count?.patientBookings ?? 0} bookings</div>
-                    <div>{p._count?.patientConsults ?? 0} telehealth • {p._count?.documents ?? 0} docs</div>
+                  <td className="px-5 py-4 text-xs text-slate-600 space-y-1">
+                    <div>{p._count?.patientBookings ?? 0} bookings • {p._count?.patientConsults ?? 0} telehealth</div>
+                    <div>
+                      {p.isBlacklisted ? (
+                        <span className="inline-flex px-2 py-0.5 rounded-full font-semibold bg-red-100 text-red-700">Suspended</span>
+                      ) : (
+                        <span className="inline-flex px-2 py-0.5 rounded-full font-semibold bg-emerald-50 text-emerald-700">Active</span>
+                      )}
+                    </div>
                   </td>
-                  <td className="px-5 py-4 text-right">
+                  <td className="px-5 py-4 text-right space-x-2 whitespace-nowrap">
                     <button
                       onClick={() => setEditing(p)}
                       className="inline-flex items-center px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold rounded-lg"
                     >
                       <Pencil className="w-3.5 h-3.5 mr-1" />
                       Edit
+                    </button>
+                    <button
+                      onClick={() => handleToggleSuspend(p)}
+                      disabled={busyId === p.id}
+                      className={`inline-flex items-center px-3 py-1.5 text-xs font-semibold rounded-lg ${
+                        p.isBlacklisted
+                          ? 'bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
+                          : 'bg-amber-50 text-amber-700 hover:bg-amber-100'
+                      }`}
+                    >
+                      {p.isBlacklisted ? (
+                        <>
+                          <CheckCircle className="w-3.5 h-3.5 mr-1" /> Unsuspend
+                        </>
+                      ) : (
+                        <>
+                          <Ban className="w-3.5 h-3.5 mr-1" /> Suspend
+                        </>
+                      )}
+                    </button>
+                    <button
+                      onClick={() => handleDelete(p)}
+                      disabled={busyId === p.id}
+                      className="inline-flex items-center px-2.5 py-1.5 bg-red-600 hover:bg-red-700 text-white text-xs font-semibold rounded-lg"
+                      title="Delete Patient"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
                     </button>
                   </td>
                 </tr>
@@ -167,8 +241,8 @@ export default function PatientsDatabasePage() {
 
       {editing && (
         <div className="fixed inset-0 bg-slate-900/50 flex items-center justify-center p-4 z-50">
-          <form onSubmit={handleSave} className="bg-white rounded-2xl p-6 max-w-md w-full space-y-4">
-            <h2 className="text-xl font-bold text-slate-900">Edit Patient Record</h2>
+          <form onSubmit={handleSave} className="bg-white rounded-2xl p-6 max-w-md w-full space-y-3">
+            <h2 className="text-xl font-bold text-slate-900">Edit &amp; Moderate User</h2>
             <input
               className="w-full px-3 py-2 border rounded-lg text-sm"
               placeholder="Name"
@@ -187,15 +261,28 @@ export default function PatientsDatabasePage() {
               value={editing.phone || ''}
               onChange={(e) => setEditing({ ...editing, phone: e.target.value })}
             />
-            <div>
-              <label className="block text-xs font-semibold text-slate-600 mb-1">Wallet Balance (₹)</label>
-              <input
-                type="number"
-                step="0.01"
-                className="w-full px-3 py-2 border rounded-lg text-sm"
-                value={editing.walletBalance ?? 0}
-                onChange={(e) => setEditing({ ...editing, walletBalance: Number(e.target.value) })}
-              />
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 mb-1">Wallet Balance (₹)</label>
+                <input
+                  type="number"
+                  step="0.01"
+                  className="w-full px-3 py-2 border rounded-lg text-sm"
+                  value={editing.walletBalance ?? 0}
+                  onChange={(e) => setEditing({ ...editing, walletBalance: Number(e.target.value) })}
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 mb-1">Account Role</label>
+                <select
+                  className="w-full px-3 py-2 border rounded-lg text-sm bg-white"
+                  value={editing.role || 'PATIENT'}
+                  onChange={(e) => setEditing({ ...editing, role: e.target.value })}
+                >
+                  <option value="PATIENT">PATIENT</option>
+                  <option value="NURSE">NURSE</option>
+                </select>
+              </div>
             </div>
             <label className="flex items-center gap-2 text-sm font-medium text-slate-700">
               <input
@@ -204,6 +291,14 @@ export default function PatientsDatabasePage() {
                 onChange={(e) => setEditing({ ...editing, isSubscribed: e.target.checked })}
               />
               Care+ Subscription Active
+            </label>
+            <label className="flex items-center gap-2 text-sm font-medium text-red-700">
+              <input
+                type="checkbox"
+                checked={Boolean(editing.isBlacklisted)}
+                onChange={(e) => setEditing({ ...editing, isBlacklisted: e.target.checked })}
+              />
+              Suspend / Block Account
             </label>
             <div className="flex gap-3 pt-2">
               <button
