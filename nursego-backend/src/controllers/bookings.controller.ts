@@ -5,37 +5,65 @@ const prisma = new PrismaClient();
 
 export const createBooking = async (req: Request, res: Response): Promise<void> => {
   try {
-    const { patientId, serviceName, totalAmount, distance, paymentMethod, prescriptionUrl, isEmergency, patientLat, patientLng } = req.body;
+    const { patientId, serviceName, totalAmount, distance, paymentMethod, prescriptionUrl, isEmergency, patientLat, patientLng, address, scheduledDate, scheduledTime } = req.body;
 
     if (!patientId || !serviceName || !totalAmount) {
       res.status(400).json({ success: false, message: 'Missing required fields' });
       return;
     }
 
-    // Find service by name to link it
-    const service = await prisma.service.findFirst({
+    // Find service by name to link it (case-insensitive fallback)
+    let service = await prisma.service.findFirst({
       where: { name: serviceName }
     });
+    if (!service) {
+      service = await prisma.service.findFirst({
+        where: { name: { contains: serviceName.split(' ')[0], mode: 'insensitive' } }
+      });
+    }
 
     if (!service) {
       res.status(404).json({ success: false, message: 'Service not found in DB' });
       return;
     }
 
-    const newBooking = await prisma.booking.create({
-      data: {
-        patientId,
-        serviceId: service.id,
-        totalAmount,
-        distance: distance || 4,
-        paymentMethod: paymentMethod || 'UPI',
-        prescriptionUrl: prescriptionUrl || null,
-        isEmergency: Boolean(isEmergency),
-        patientLat: typeof patientLat === 'number' ? patientLat : null,
-        patientLng: typeof patientLng === 'number' ? patientLng : null,
-        status: 'PENDING',
-        paymentStatus: 'SUCCESS'
+    const numericTotal = Number(totalAmount);
+    const methodUpper = String(paymentMethod || 'UPI').toUpperCase();
+
+    const newBooking = await prisma.$transaction(async (tx) => {
+      if (methodUpper === 'WALLET') {
+        const patient = await tx.user.findUnique({ where: { id: patientId } });
+        if (!patient || (patient.walletBalance || 0) < numericTotal) {
+          throw new Error('Insufficient NurseGo Wallet balance');
+        }
+        await tx.user.update({
+          where: { id: patientId },
+          data: { walletBalance: { decrement: numericTotal } },
+        });
       }
+
+      return tx.booking.create({
+        data: {
+          patientId,
+          serviceId: service!.id,
+          totalAmount: numericTotal,
+          distance: distance || 4,
+          paymentMethod: methodUpper,
+          prescriptionUrl: prescriptionUrl || null,
+          isEmergency: Boolean(isEmergency),
+          patientLat: typeof patientLat === 'number' ? patientLat : null,
+          patientLng: typeof patientLng === 'number' ? patientLng : null,
+          address: address || null,
+          scheduledDate: scheduledDate || null,
+          scheduledTime: scheduledTime || null,
+          status: 'PENDING',
+          paymentStatus: methodUpper === 'CASH' ? 'PENDING' : 'SUCCESS',
+        },
+        include: {
+          service: true,
+          patient: { select: { id: true, name: true, phone: true } },
+        },
+      });
     });
 
     // Notify all nurses in the "nurses" room about the new booking
@@ -47,9 +75,10 @@ export const createBooking = async (req: Request, res: Response): Promise<void> 
     }
 
     res.json({ success: true, booking: newBooking });
-  } catch (error) {
+  } catch (error: any) {
     console.error('Create Booking Error:', error);
-    res.status(500).json({ success: false, message: 'Internal server error' });
+    const status = error?.message?.includes('Insufficient') ? 400 : 500;
+    res.status(status).json({ success: false, message: error?.message || 'Internal server error' });
   }
 };
 
@@ -67,7 +96,8 @@ export const getPatientBookings = async (req: Request, res: Response): Promise<v
       where: { patientId: userId },
       include: {
         service: true,
-        nurse: true
+        nurse: true,
+        treatmentReport: true,
       },
       orderBy: { createdAt: 'desc' }
     });
@@ -75,6 +105,61 @@ export const getPatientBookings = async (req: Request, res: Response): Promise<v
     res.json({ success: true, bookings });
   } catch (error) {
     console.error('Fetch Bookings Error:', error);
+    res.status(500).json({ success: false, message: 'Internal server error' });
+  }
+};
+
+export const getNurseBookings = async (req: Request, res: Response): Promise<void> => {
+  try {
+    // @ts-ignore
+    const nurseId = req.user?.userId;
+    if (!nurseId) {
+      res.status(401).json({ success: false, message: 'Unauthorized' });
+      return;
+    }
+
+    const bookings = await prisma.booking.findMany({
+      where: { nurseId },
+      include: {
+        service: true,
+        patient: { select: { id: true, name: true, phone: true, address: true } },
+        treatmentReport: true,
+      },
+      orderBy: { createdAt: 'desc' },
+    });
+
+    res.json({ success: true, bookings });
+  } catch (error) {
+    console.error('Fetch Nurse Bookings Error:', error);
+    res.status(500).json({ success: false, message: 'Internal server error' });
+  }
+};
+
+export const getRecordsCount = async (req: Request, res: Response): Promise<void> => {
+  try {
+    // @ts-ignore
+    const userId = req.user?.userId;
+    if (!userId) {
+      res.status(401).json({ success: false, message: 'Unauthorized' });
+      return;
+    }
+
+    const [bookingRecords, manualDocs] = await Promise.all([
+      prisma.booking.count({
+        where: {
+          patientId: userId,
+          OR: [
+            { treatmentReport: { isNot: null } },
+            { prescriptionUrl: { not: null } },
+          ],
+        },
+      }),
+      prisma.document.count({ where: { userId } }),
+    ]);
+
+    res.json({ success: true, count: bookingRecords + manualDocs });
+  } catch (error) {
+    console.error('Get Records Count Error:', error);
     res.status(500).json({ success: false, message: 'Internal server error' });
   }
 };

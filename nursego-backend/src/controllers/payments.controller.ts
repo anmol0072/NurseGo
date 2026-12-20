@@ -1,28 +1,39 @@
 import { Request, Response } from 'express';
 import Razorpay from 'razorpay';
 import crypto from 'crypto';
+import { PrismaClient } from '@prisma/client';
 
-const razorpay = new Razorpay({
-  key_id: process.env.RAZORPAY_KEY_ID || 'rzp_test_xxxx', 
-  key_secret: process.env.RAZORPAY_KEY_SECRET || 'secret_xxxx', 
-});
+const prisma = new PrismaClient();
+
+const getRazorpayClient = () => {
+  const keyId = process.env.RAZORPAY_KEY_ID || 'rzp_test_Sz6YLxjYCLroG8';
+  const keySecret = process.env.RAZORPAY_KEY_SECRET || '9FWAwfTmUQzK6pA0duywNKKa';
+  return { client: new Razorpay({ key_id: keyId, key_secret: keySecret }), keySecret };
+};
+
+const verifyRazorpaySignature = (orderId: string, paymentId: string, signature: string, keySecret: string): boolean => {
+  if (!orderId || !paymentId || !signature) return false;
+  const expected = crypto.createHmac('sha256', keySecret).update(`${orderId}|${paymentId}`).digest('hex');
+  return expected === signature;
+};
 
 export const createOrder = async (req: Request, res: Response) => {
   try {
     const { amount } = req.body;
-    
-    if (!amount) {
-      return res.status(400).json({ error: 'Amount is required' });
+
+    if (!amount || Number(amount) <= 0) {
+      return res.status(400).json({ error: 'Valid amount is required' });
     }
 
     const options = {
-      amount: Math.round(amount * 100), // Razorpay expects amount in paise
+      amount: Math.round(Number(amount) * 100),
       currency: 'INR',
       receipt: `receipt_order_${Date.now()}`,
     };
 
     try {
-      const order = await razorpay.orders.create(options);
+      const { client } = getRazorpayClient();
+      const order = await client.orders.create(options);
       res.json(order);
     } catch (razorpayError) {
       console.error('Razorpay API Error:', razorpayError);
@@ -37,14 +48,122 @@ export const createOrder = async (req: Request, res: Response) => {
 export const verifyPayment = async (req: Request, res: Response) => {
   try {
     const { razorpay_order_id, razorpay_payment_id, razorpay_signature } = req.body;
-    
-    // In production, we would use crypto to verify the signature:
-    // const body = razorpay_order_id + "|" + razorpay_payment_id;
-    // const expectedSignature = crypto.createHmac('sha256', 'mocksecret1234567890abcd').update(body.toString()).digest('hex');
-    
-    // For demo purposes, we will just assume success
+    const { keySecret } = getRazorpayClient();
+
+    if (!verifyRazorpaySignature(razorpay_order_id, razorpay_payment_id, razorpay_signature, keySecret)) {
+      return res.status(400).json({ success: false, error: 'Invalid Razorpay signature' });
+    }
+
     res.json({ success: true, message: 'Payment verified successfully' });
   } catch (error) {
-    res.status(500).json({ error: 'Payment verification failed' });
+    res.status(500).json({ success: false, error: 'Payment verification failed' });
+  }
+};
+
+export const getWallet = async (req: Request, res: Response) => {
+  try {
+    const userId = (req as any).user?.userId;
+    if (!userId) {
+      return res.status(401).json({ success: false, message: 'Unauthorized' });
+    }
+
+    const user = await prisma.user.findUnique({
+      where: { id: userId },
+      select: { walletBalance: true, isSubscribed: true },
+    });
+
+    if (!user) {
+      return res.status(404).json({ success: false, message: 'User not found' });
+    }
+
+    res.json({ success: true, walletBalance: user.walletBalance || 0, isSubscribed: user.isSubscribed });
+  } catch (error) {
+    console.error('Get Wallet Error:', error);
+    res.status(500).json({ success: false, message: 'Failed to fetch wallet balance' });
+  }
+};
+
+export const topupWallet = async (req: Request, res: Response) => {
+  try {
+    const userId = (req as any).user?.userId;
+    const { razorpay_order_id, razorpay_payment_id, razorpay_signature, amount } = req.body;
+
+    if (!userId) {
+      return res.status(401).json({ success: false, message: 'Unauthorized' });
+    }
+
+    const { client, keySecret } = getRazorpayClient();
+    if (!verifyRazorpaySignature(razorpay_order_id, razorpay_payment_id, razorpay_signature, keySecret)) {
+      return res.status(400).json({ success: false, message: 'Payment signature verification failed' });
+    }
+
+    // Fetch authoritative order amount from Razorpay (in paise)
+    const order = await client.orders.fetch(razorpay_order_id);
+    const verifiedAmount = order && typeof order.amount === 'number' ? order.amount / 100 : Number(amount);
+
+    if (!verifiedAmount || verifiedAmount <= 0) {
+      return res.status(400).json({ success: false, message: 'Invalid top-up amount' });
+    }
+
+    const updated = await prisma.user.update({
+      where: { id: userId },
+      data: { walletBalance: { increment: verifiedAmount } },
+      select: { id: true, walletBalance: true, isSubscribed: true },
+    });
+
+    res.json({ success: true, walletBalance: updated.walletBalance, message: `₹${verifiedAmount} added to your wallet.` });
+  } catch (error) {
+    console.error('Top-up Wallet Error:', error);
+    res.status(500).json({ success: false, message: 'Failed to verify wallet top-up' });
+  }
+};
+
+export const subscribeCarePlus = async (req: Request, res: Response) => {
+  try {
+    const userId = (req as any).user?.userId;
+    const { paymentMethod, razorpay_order_id, razorpay_payment_id, razorpay_signature } = req.body;
+    const CARE_PLUS_PRICE = 499;
+
+    if (!userId) {
+      return res.status(401).json({ success: false, message: 'Unauthorized' });
+    }
+
+    if (paymentMethod === 'wallet') {
+      const result = await prisma.$transaction(async (tx) => {
+        const currentUser = await tx.user.findUnique({ where: { id: userId } });
+        if (!currentUser) throw new Error('User not found');
+        if ((currentUser.walletBalance || 0) < CARE_PLUS_PRICE) {
+          throw new Error('Insufficient wallet balance');
+        }
+        return tx.user.update({
+          where: { id: userId },
+          data: {
+            walletBalance: { decrement: CARE_PLUS_PRICE },
+            isSubscribed: true,
+          },
+        });
+      });
+      return res.json({ success: true, user: result, walletBalance: result.walletBalance, isSubscribed: true });
+    }
+
+    const { client, keySecret } = getRazorpayClient();
+    if (!verifyRazorpaySignature(razorpay_order_id, razorpay_payment_id, razorpay_signature, keySecret)) {
+      return res.status(400).json({ success: false, message: 'Care+ payment verification failed' });
+    }
+
+    const order = await client.orders.fetch(razorpay_order_id);
+    if (!order || Number(order.amount) < CARE_PLUS_PRICE * 100) {
+      return res.status(400).json({ success: false, message: 'Care+ order amount mismatch' });
+    }
+
+    const updated = await prisma.user.update({
+      where: { id: userId },
+      data: { isSubscribed: true },
+    });
+
+    res.json({ success: true, user: updated, isSubscribed: true, message: 'NurseGo Care+ activated!' });
+  } catch (error: any) {
+    console.error('Subscribe Care+ Error:', error);
+    res.status(400).json({ success: false, message: error?.message || 'Failed to activate Care+' });
   }
 };

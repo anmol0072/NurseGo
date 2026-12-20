@@ -3,7 +3,7 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.verifyOtp = exports.sendOtp = exports.me = exports.googleLogin = exports.login = exports.register = void 0;
+exports.verifyOtp = exports.sendOtp = exports.updateMe = exports.me = exports.googleLogin = exports.login = exports.register = void 0;
 const client_1 = require("@prisma/client");
 const jsonwebtoken_1 = __importDefault(require("jsonwebtoken"));
 const bcryptjs_1 = __importDefault(require("bcryptjs"));
@@ -42,6 +42,7 @@ const register = async (req, res) => {
         }
         // Hash password
         const hashedPassword = await bcryptjs_1.default.hash(password, 10);
+        const generatedUhid = `NN-${Math.random().toString(36).substring(2, 8).toUpperCase()}`;
         // Create user
         const newUser = await prisma.user.create({
             data: {
@@ -50,6 +51,7 @@ const register = async (req, res) => {
                 phone: normalizedPhone,
                 role: role || 'PATIENT',
                 password: hashedPassword,
+                uhid: generatedUhid,
             }
         });
         const token = jsonwebtoken_1.default.sign({ userId: newUser.id, role: newUser.role }, JWT_SECRET, { expiresIn: '365d' });
@@ -170,6 +172,55 @@ const me = async (req, res) => {
     }
 };
 exports.me = me;
+const updateMe = async (req, res) => {
+    try {
+        const userId = req.user?.userId;
+        if (!userId) {
+            res.status(401).json({ success: false, message: 'Unauthorized' });
+            return;
+        }
+        const { name, phone, age, gender, address, bloodType, allergies, weight, abhaId, skills, experience, incRegistrationNumber } = req.body;
+        const data = {};
+        if (name !== undefined)
+            data.name = String(name).trim();
+        if (phone !== undefined)
+            data.phone = String(phone).trim() || null;
+        if (age !== undefined)
+            data.age = age ? Number(age) : null;
+        if (gender !== undefined)
+            data.gender = gender || null;
+        if (address !== undefined)
+            data.address = address || null;
+        if (bloodType !== undefined)
+            data.bloodType = bloodType || null;
+        if (allergies !== undefined)
+            data.allergies = allergies || null;
+        if (weight !== undefined)
+            data.weight = weight || null;
+        if (abhaId !== undefined)
+            data.abhaId = abhaId?.trim() || null;
+        if (skills !== undefined)
+            data.skills = skills || null;
+        if (experience !== undefined)
+            data.experience = experience ? Number(experience) : null;
+        if (incRegistrationNumber !== undefined)
+            data.incRegistrationNumber = incRegistrationNumber?.trim() || null;
+        const existing = await prisma.user.findUnique({ where: { id: userId }, select: { uhid: true } });
+        if (existing && !existing.uhid) {
+            data.uhid = `NN-${Math.random().toString(36).substring(2, 8).toUpperCase()}`;
+        }
+        const user = await prisma.user.update({
+            where: { id: userId },
+            data,
+        });
+        res.json({ success: true, user });
+    }
+    catch (error) {
+        console.error('Update me error:', error);
+        res.status(500).json({ success: false, message: error?.message || 'Failed to update profile' });
+    }
+};
+exports.updateMe = updateMe;
 const sendOtp = async (req, res) => {
     try {
         const { phone } = req.body;

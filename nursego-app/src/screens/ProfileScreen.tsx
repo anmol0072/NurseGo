@@ -6,35 +6,91 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as ImagePicker from 'expo-image-picker';
 import FeatureUnavailableModal from '../components/FeatureUnavailableModal';
 
+const BASE_URL = process.env.EXPO_PUBLIC_API_URL || 'https://nursenow.onrender.com';
+
 export default function ProfileScreen({ navigation }: any) {
   const [modalVisible, setModalVisible] = useState(false);
   const [modalData, setModalData] = useState({ title: '', message: '' });
 
   const [editModalVisible, setEditModalVisible] = useState(false);
+  const [addressesModalVisible, setAddressesModalVisible] = useState(false);
+  const [addresses, setAddresses] = useState<any[]>([]);
+  const [newAddress, setNewAddress] = useState({ label: 'Home', addressLine: '', landmark: '' });
+  const [savingProfile, setSavingProfile] = useState(false);
+
   const [profileData, setProfileData] = useState({
-    name: 'Loading...',
-    phone: '+91 99999 99999',
-    bloodType: 'O+',
+    name: 'User',
+    phone: 'Not added',
+    bloodType: 'Not set',
     allergies: 'None',
-    weight: '65 kg',
-    license: 'SNC-849302',
-    education: 'B.Sc Nursing',
-    experience: '5 Years',
-    availability: 'Mon-Fri, 9AM-5PM',
-    abhaId: 'ABHA-XXXX-XXXX-XXXX'
+    weight: 'Not set',
+    license: 'Pending',
+    education: 'Registered Nurse',
+    experience: '0 Years',
+    availability: 'Flexible',
+    abhaId: 'Not linked',
+    uhid: 'Generating...',
   });
   
   const [editForm, setEditForm] = useState(profileData);
   const [userRole, setUserRole] = useState('PATIENT');
+
+  const applyUserToState = (u: any) => {
+    const next = {
+      name: u.name || 'User',
+      phone: u.phone || u.email || 'Not added',
+      bloodType: u.bloodType || 'Not set',
+      allergies: u.allergies || 'None',
+      weight: u.weight || 'Not set',
+      license: u.incRegistrationNumber || 'Pending Verification',
+      education: u.skills || 'Registered Nurse',
+      experience: u.experience ? `${u.experience} Years` : '0 Years',
+      availability: 'On-Demand',
+      abhaId: u.abhaId || 'Not linked',
+      uhid: u.uhid || `NN-${String(u.id || '000000').substring(0, 6).toUpperCase()}`,
+    };
+    setProfileData(next);
+    setEditForm(next);
+    setUserRole(u.role || 'PATIENT');
+  };
+
+  const fetchAddresses = async (tokenOverride?: string) => {
+    try {
+      const userStr = await AsyncStorage.getItem('user');
+      const u = userStr ? JSON.parse(userStr) : null;
+      const token = tokenOverride || u?.token || (await AsyncStorage.getItem('token'));
+      if (!token) return;
+      const res = await fetch(`${BASE_URL}/api/addresses`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const data = await res.json();
+      if (data.success && Array.isArray(data.addresses)) {
+        setAddresses(data.addresses);
+      }
+    } catch {}
+  };
 
   useEffect(() => {
     (async () => {
       const userStr = await AsyncStorage.getItem('user');
       if (userStr) {
         const u = JSON.parse(userStr);
-        setProfileData(prev => ({ ...prev, name: u.name || 'User' }));
-        setEditForm(prev => ({ ...prev, name: u.name || 'User' }));
-        setUserRole(u.role || 'PATIENT');
+        applyUserToState(u);
+        const token = u?.token || (await AsyncStorage.getItem('token'));
+        if (token) {
+          fetchAddresses(token);
+          try {
+            const res = await fetch(`${BASE_URL}/api/auth/me`, {
+              headers: { Authorization: `Bearer ${token}` },
+            });
+            const data = await res.json();
+            if (data.success && data.user) {
+              const merged = { ...data.user, token };
+              await AsyncStorage.setItem('user', JSON.stringify(merged));
+              applyUserToState(merged);
+            }
+          } catch {}
+        }
       }
     })();
   }, []);
@@ -68,9 +124,97 @@ export default function ProfileScreen({ navigation }: any) {
     setModalVisible(true);
   };
 
-  const handleSaveProfile = () => {
-    setProfileData(editForm);
-    setEditModalVisible(false);
+  const handleSaveProfile = async () => {
+    setSavingProfile(true);
+    try {
+      const userStr = await AsyncStorage.getItem('user');
+      const u = userStr ? JSON.parse(userStr) : null;
+      const token = u?.token || (await AsyncStorage.getItem('token'));
+
+      if (token) {
+        const payload: any = {
+          name: editForm.name,
+          phone: editForm.phone === 'Not added' ? null : editForm.phone,
+        };
+        if (userRole === 'NURSE') {
+          payload.incRegistrationNumber = editForm.license === 'Pending Verification' ? null : editForm.license;
+          payload.skills = editForm.education;
+          const expNum = parseInt(editForm.experience, 10);
+          if (!isNaN(expNum)) payload.experience = expNum;
+        } else {
+          payload.bloodType = editForm.bloodType === 'Not set' ? null : editForm.bloodType;
+          payload.allergies = editForm.allergies;
+          payload.weight = editForm.weight === 'Not set' ? null : editForm.weight;
+          payload.abhaId = editForm.abhaId === 'Not linked' ? null : editForm.abhaId;
+        }
+
+        const res = await fetch(`${BASE_URL}/api/auth/me`, {
+          method: 'PATCH',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify(payload),
+        });
+        const data = await res.json();
+        if (data.success && data.user) {
+          const merged = { ...data.user, token };
+          await AsyncStorage.setItem('user', JSON.stringify(merged));
+          applyUserToState(merged);
+          setEditModalVisible(false);
+          Alert.alert('Saved', 'Your profile changes have been saved to your account.');
+          setSavingProfile(false);
+          return;
+        }
+      }
+
+      setProfileData(editForm);
+      if (u) {
+        await AsyncStorage.setItem('user', JSON.stringify({ ...u, name: editForm.name, phone: editForm.phone }));
+      }
+      setEditModalVisible(false);
+    } catch {
+      Alert.alert('Error', 'Could not save profile changes. Please try again.');
+    } finally {
+      setSavingProfile(false);
+    }
+  };
+
+  const handleSaveNewAddress = async () => {
+    if (!newAddress.addressLine.trim()) {
+      Alert.alert('Missing Address', 'Please enter your full address.');
+      return;
+    }
+    try {
+      const userStr = await AsyncStorage.getItem('user');
+      const u = userStr ? JSON.parse(userStr) : null;
+      const token = u?.token || (await AsyncStorage.getItem('token'));
+      const res = await fetch(`${BASE_URL}/api/addresses`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify(newAddress),
+      });
+      const data = await res.json();
+      if (data.success && data.address) {
+        setAddresses((prev) => [data.address, ...prev]);
+        setNewAddress({ label: 'Home', addressLine: '', landmark: '' });
+      }
+    } catch {
+      Alert.alert('Error', 'Failed to save address.');
+    }
+  };
+
+  const handleDeleteAddress = async (id: string) => {
+    try {
+      const userStr = await AsyncStorage.getItem('user');
+      const u = userStr ? JSON.parse(userStr) : null;
+      const token = u?.token || (await AsyncStorage.getItem('token'));
+      await fetch(`${BASE_URL}/api/addresses/${id}`, {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      setAddresses((prev) => prev.filter((a) => a.id !== id));
+    } catch {}
   };
   const handleLogout = async () => {
     await AsyncStorage.clear();
@@ -117,7 +261,7 @@ export default function ProfileScreen({ navigation }: any) {
           </View>
           <Text style={styles.userPhone}>{profileData.phone}</Text>
           <View style={styles.uhidBadge}>
-            <Text style={styles.uhidText}>UHID: NN-1A2B3C</Text>
+            <Text style={styles.uhidText}>UHID: {profileData.uhid}</Text>
           </View>
         </View>
 
@@ -204,13 +348,13 @@ export default function ProfileScreen({ navigation }: any) {
 
           <TouchableOpacity 
             style={styles.menuItem}
-            onPress={() => Alert.alert('Saved Addresses', 'You have no saved addresses yet. You can add one during your next booking.')}
+            onPress={() => { fetchAddresses(); setAddressesModalVisible(true); }}
           >
             <View style={styles.menuItemLeft}>
               <View style={[styles.iconBox, { backgroundColor: '#fce7f3' }]}>
                 <Ionicons name="location-outline" size={20} color="#db2777" />
               </View>
-              <Text style={styles.menuItemText}>Saved Addresses</Text>
+              <Text style={styles.menuItemText}>Saved Addresses ({addresses.length})</Text>
             </View>
             <Ionicons name="chevron-forward" size={20} color="#cbd5e1" />
           </TouchableOpacity>
@@ -243,7 +387,7 @@ export default function ProfileScreen({ navigation }: any) {
           
           <TouchableOpacity 
             style={styles.menuItem}
-            onPress={() => Linking.openURL('https://nursego.in')}
+            onPress={() => Linking.openURL('https://nurse-go.vercel.app')}
           >
             <View style={styles.menuItemLeft}>
               <View style={[styles.iconBox, { backgroundColor: '#dcfce7' }]}>
@@ -344,8 +488,72 @@ export default function ProfileScreen({ navigation }: any) {
               )}
             </ScrollView>
 
-            <TouchableOpacity style={styles.saveBtn} onPress={handleSaveProfile}>
-              <Text style={styles.saveBtnText}>Save Changes</Text>
+            <TouchableOpacity style={styles.saveBtn} onPress={handleSaveProfile} disabled={savingProfile}>
+              <Text style={styles.saveBtnText}>{savingProfile ? 'Saving...' : 'Save Changes'}</Text>
+            </TouchableOpacity>
+          </View>
+        </KeyboardAvoidingView>
+      </Modal>
+
+      {/* Saved Addresses Modal */}
+      <Modal visible={addressesModalVisible} animationType="slide" transparent={true} onRequestClose={() => setAddressesModalVisible(false)}>
+        <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={styles.modalOverlay}>
+          <View style={styles.modalContent}>
+            <View style={styles.modalHeader}>
+              <Text style={styles.modalTitle}>Saved Addresses</Text>
+              <TouchableOpacity onPress={() => setAddressesModalVisible(false)}>
+                <Ionicons name="close" size={24} color="#64748b" />
+              </TouchableOpacity>
+            </View>
+
+            <ScrollView style={{ maxHeight: 260, marginBottom: 16 }}>
+              {addresses.length === 0 ? (
+                <Text style={{ color: '#64748b', textAlign: 'center', paddingVertical: 16 }}>
+                  No saved addresses yet. Add one below for faster bookings.
+                </Text>
+              ) : (
+                addresses.map((addr) => (
+                  <View key={addr.id} style={{ flexDirection: 'row', alignItems: 'center', backgroundColor: '#f8fafc', padding: 12, borderRadius: 12, marginBottom: 8, borderWidth: 1, borderColor: '#e2e8f0' }}>
+                    <Ionicons name="location" size={18} color="#1d4ed8" />
+                    <View style={{ flex: 1, marginLeft: 10 }}>
+                      <Text style={{ fontWeight: '700', color: '#0f172a' }}>{addr.label}</Text>
+                      <Text style={{ fontSize: 13, color: '#475569' }}>{addr.addressLine}</Text>
+                      {addr.landmark ? <Text style={{ fontSize: 12, color: '#94a3b8' }}>Landmark: {addr.landmark}</Text> : null}
+                    </View>
+                    <TouchableOpacity onPress={() => handleDeleteAddress(addr.id)}>
+                      <Ionicons name="trash-outline" size={18} color="#ef4444" />
+                    </TouchableOpacity>
+                  </View>
+                ))
+              )}
+            </ScrollView>
+
+            <Text style={styles.inputLabel}>Add New Address</Text>
+            <View style={{ flexDirection: 'row', gap: 8, marginBottom: 8 }}>
+              {['Home', 'Work', 'Parents'].map((lbl) => (
+                <TouchableOpacity
+                  key={lbl}
+                  onPress={() => setNewAddress({ ...newAddress, label: lbl })}
+                  style={{ paddingHorizontal: 12, paddingVertical: 6, borderRadius: 16, backgroundColor: newAddress.label === lbl ? '#1d4ed8' : '#f1f5f9' }}
+                >
+                  <Text style={{ fontSize: 12, fontWeight: '700', color: newAddress.label === lbl ? '#fff' : '#475569' }}>{lbl}</Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+            <TextInput
+              style={[styles.input, { marginBottom: 8 }]}
+              placeholder="House No, Street, Sector, City *"
+              value={newAddress.addressLine}
+              onChangeText={(t) => setNewAddress({ ...newAddress, addressLine: t })}
+            />
+            <TextInput
+              style={styles.input}
+              placeholder="Landmark (Optional)"
+              value={newAddress.landmark}
+              onChangeText={(t) => setNewAddress({ ...newAddress, landmark: t })}
+            />
+            <TouchableOpacity style={styles.saveBtn} onPress={handleSaveNewAddress}>
+              <Text style={styles.saveBtnText}>Save Address</Text>
             </TouchableOpacity>
           </View>
         </KeyboardAvoidingView>

@@ -15,12 +15,15 @@ export const getServices = async (req: Request, res: Response): Promise<void> =>
 
 export const addService = async (req: Request, res: Response): Promise<void> => {
   try {
-    const { name, basePrice } = req.body;
+    const { name, basePrice, baseDistance, extraPerKm, taxRate } = req.body;
     
     const newService = await prisma.service.create({
       data: {
-        name,
+        name: String(name).trim(),
         basePrice: parseFloat(basePrice) || 0,
+        baseDistance: baseDistance !== undefined ? parseFloat(baseDistance) : 4,
+        extraPerKm: extraPerKm !== undefined ? parseFloat(extraPerKm) : 12,
+        taxRate: taxRate !== undefined ? parseFloat(taxRate) : 0.18,
       }
     });
     
@@ -28,6 +31,30 @@ export const addService = async (req: Request, res: Response): Promise<void> => 
   } catch (error) {
     console.error('Error adding service:', error);
     res.status(500).json({ success: false, message: 'Failed to add service' });
+  }
+};
+
+export const updateService = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const id = String(req.params.id);
+    const { name, basePrice, baseDistance, extraPerKm, taxRate } = req.body;
+
+    const data: Record<string, any> = {};
+    if (name !== undefined) data.name = String(name).trim();
+    if (basePrice !== undefined) data.basePrice = parseFloat(basePrice);
+    if (baseDistance !== undefined) data.baseDistance = parseFloat(baseDistance);
+    if (extraPerKm !== undefined) data.extraPerKm = parseFloat(extraPerKm);
+    if (taxRate !== undefined) data.taxRate = parseFloat(taxRate);
+
+    const updated = await prisma.service.update({
+      where: { id },
+      data,
+    });
+
+    res.json({ success: true, message: 'Service updated successfully', data: updated });
+  } catch (error) {
+    console.error('Error updating service:', error);
+    res.status(500).json({ success: false, message: 'Failed to update service' });
   }
 };
 

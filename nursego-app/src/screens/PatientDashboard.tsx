@@ -1,5 +1,6 @@
-import React, { useState, useEffect, useRef } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, ScrollView, TextInput, Alert, Platform, Image, Linking } from 'react-native';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
+import { View, Text, StyleSheet, TouchableOpacity, ScrollView, TextInput, Alert, Platform, Image, Linking, Modal } from 'react-native';
+import { useFocusEffect } from '@react-navigation/native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import MapView, { Marker, PROVIDER_GOOGLE } from 'react-native-maps';
@@ -35,6 +36,10 @@ export default function PatientDashboard({ navigation }: any) {
   const [user, setUser] = useState<any>(null);
   const [services, setServices] = useState<any[]>(DEFAULT_SERVICES);
   const [nearbyNurses, setNearbyNurses] = useState<Record<string, any>>({});
+  const [recordsCount, setRecordsCount] = useState<number>(0);
+  const [savedAddresses, setSavedAddresses] = useState<any[]>([]);
+  const [saveAddressModal, setSaveAddressModal] = useState(false);
+  const [addressLabel, setAddressLabel] = useState('Home');
   const mapRef = useRef<any>(null);
   const fullMapRef = useRef<any>(null);
   const lastGeocodeRef = useRef<number>(0);
@@ -222,6 +227,74 @@ export default function PatientDashboard({ navigation }: any) {
     return matchesCategory && matchesSearch;
   });
 
+  const fetchAccountMeta = async () => {
+    try {
+      const userStr = await AsyncStorage.getItem('user');
+      const u = userStr ? JSON.parse(userStr) : null;
+      if (u) setUser(u);
+      const token = u?.token || (await AsyncStorage.getItem('token'));
+      if (!token) return;
+
+      const [recRes, addrRes, meRes] = await Promise.all([
+        fetch(`${BASE_URL}/api/bookings/records-count`, { headers: { Authorization: `Bearer ${token}` } }),
+        fetch(`${BASE_URL}/api/addresses`, { headers: { Authorization: `Bearer ${token}` } }),
+        fetch(`${BASE_URL}/api/auth/me`, { headers: { Authorization: `Bearer ${token}` } }),
+      ]);
+      const recData = await recRes.json();
+      if (recData.success && typeof recData.count === 'number') setRecordsCount(recData.count);
+
+      const addrData = await addrRes.json();
+      if (addrData.success && Array.isArray(addrData.addresses)) setSavedAddresses(addrData.addresses);
+
+      const meData = await meRes.json();
+      if (meData.success && meData.user) {
+        const merged = { ...meData.user, token };
+        setUser(merged);
+        await AsyncStorage.setItem('user', JSON.stringify(merged));
+      }
+    } catch {}
+  };
+
+  useFocusEffect(
+    useCallback(() => {
+      fetchAccountMeta();
+      fetchServices();
+      fetchNearbyNurses();
+    }, [])
+  );
+
+  const handleSaveCurrentAddress = async () => {
+    if (!locationText.trim() || locationText === 'Fetching location...') {
+      Alert.alert('Enter Address', 'Please enter or wait for a valid address before saving.');
+      return;
+    }
+    try {
+      const userStr = await AsyncStorage.getItem('user');
+      const u = userStr ? JSON.parse(userStr) : null;
+      const token = u?.token || (await AsyncStorage.getItem('token'));
+      if (!token) return;
+
+      const res = await fetch(`${BASE_URL}/api/addresses`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({
+          label: addressLabel || 'Home',
+          addressLine: locationText.trim(),
+          latitude: coords?.latitude ?? null,
+          longitude: coords?.longitude ?? null,
+        }),
+      });
+      const data = await res.json();
+      if (data.success && data.address) {
+        setSavedAddresses((prev) => [data.address, ...prev]);
+        setSaveAddressModal(false);
+        Alert.alert('Saved', `"${data.address.label}" address saved to your account.`);
+      }
+    } catch {
+      Alert.alert('Error', 'Could not save address.');
+    }
+  };
+
   const handleBookService = (service: any) => {
     // Determine the base price. If user is subscribed, apply 10% discount to base!
     const discount = user?.isSubscribed ? 0.10 : 0;
@@ -233,7 +306,8 @@ export default function PatientDashboard({ navigation }: any) {
       distance: 2.5,
       requiresPrescription: service.rx,
       patientLat: coords?.latitude ?? null,
-      patientLng: coords?.longitude ?? null
+      patientLng: coords?.longitude ?? null,
+      address: locationText && locationText !== 'Fetching location...' ? locationText : null,
     });
   };
 
@@ -260,7 +334,7 @@ export default function PatientDashboard({ navigation }: any) {
 
         <View style={styles.statsRow}>
           <TouchableOpacity style={styles.statColumn} onPress={() => navigation.navigate('HealthRecords')}>
-            <Text style={styles.statValue}>12</Text>
+            <Text style={styles.statValue}>{recordsCount}</Text>
             <Text style={styles.statLabel}>Records</Text>
           </TouchableOpacity>
           <View style={styles.statDivider} />
@@ -348,7 +422,37 @@ export default function PatientDashboard({ navigation }: any) {
             >
               <Text style={styles.setLocationBtnText}>Set</Text>
             </TouchableOpacity>
+            <TouchableOpacity
+              style={[styles.setLocationBtn, { backgroundColor: '#eff6ff', marginLeft: 6 }]}
+              onPress={() => setSaveAddressModal(true)}
+            >
+              <Ionicons name="bookmark-outline" size={16} color="#1d4ed8" />
+            </TouchableOpacity>
           </View>
+
+          {savedAddresses.length > 0 && (
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginTop: 10 }}>
+              {savedAddresses.map((addr) => (
+                <TouchableOpacity
+                  key={addr.id}
+                  style={styles.savedAddrChip}
+                  onPress={() => {
+                    setLocationText(addr.addressLine);
+                    if (typeof addr.latitude === 'number' && typeof addr.longitude === 'number') {
+                      const next = { latitude: addr.latitude, longitude: addr.longitude };
+                      setCoords(next);
+                      mapRef.current?.animateToRegion({ ...next, latitudeDelta: 0.02, longitudeDelta: 0.02 }, 500);
+                    }
+                  }}
+                >
+                  <Ionicons name="bookmark" size={12} color="#1d4ed8" />
+                  <Text style={styles.savedAddrText} numberOfLines={1}>
+                    {addr.label}: {addr.addressLine}
+                  </Text>
+                </TouchableOpacity>
+              ))}
+            </ScrollView>
+          )}
         </View>
 
         {/* Care+ Subscription Banner */}
@@ -565,6 +669,51 @@ export default function PatientDashboard({ navigation }: any) {
         navigation={navigation} 
       />
 
+      <Modal visible={saveAddressModal} transparent animationType="fade" onRequestClose={() => setSaveAddressModal(false)}>
+        <View style={{ flex: 1, backgroundColor: 'rgba(15,23,42,0.6)', justifyContent: 'center', padding: 20 }}>
+          <View style={{ backgroundColor: '#fff', borderRadius: 20, padding: 20 }}>
+            <Text style={{ fontSize: 18, fontWeight: '800', color: '#0f172a', marginBottom: 12 }}>Save This Address</Text>
+            <View style={{ flexDirection: 'row', gap: 8, marginBottom: 12 }}>
+              {['Home', 'Work', 'Parents'].map((lbl) => (
+                <TouchableOpacity
+                  key={lbl}
+                  onPress={() => setAddressLabel(lbl)}
+                  style={{ paddingHorizontal: 14, paddingVertical: 8, borderRadius: 16, backgroundColor: addressLabel === lbl ? '#1d4ed8' : '#f1f5f9' }}
+                >
+                  <Text style={{ fontWeight: '700', color: addressLabel === lbl ? '#fff' : '#475569' }}>{lbl}</Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+            <TextInput
+              style={{ backgroundColor: '#f8fafc', borderWidth: 1, borderColor: '#e2e8f0', borderRadius: 12, padding: 12, marginBottom: 10 }}
+              value={addressLabel}
+              onChangeText={setAddressLabel}
+              placeholder="Label (e.g. Home)"
+            />
+            <TextInput
+              style={{ backgroundColor: '#f8fafc', borderWidth: 1, borderColor: '#e2e8f0', borderRadius: 12, padding: 12, marginBottom: 16 }}
+              value={locationText}
+              onChangeText={setLocationText}
+              placeholder="Full address"
+            />
+            <View style={{ flexDirection: 'row', gap: 10 }}>
+              <TouchableOpacity
+                style={{ flex: 1, backgroundColor: '#f1f5f9', paddingVertical: 14, borderRadius: 12, alignItems: 'center' }}
+                onPress={() => setSaveAddressModal(false)}
+              >
+                <Text style={{ fontWeight: '700', color: '#475569' }}>Cancel</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={{ flex: 1, backgroundColor: '#1d4ed8', paddingVertical: 14, borderRadius: 12, alignItems: 'center' }}
+                onPress={handleSaveCurrentAddress}
+              >
+                <Text style={{ fontWeight: '700', color: '#fff' }}>Save</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
+
     </SafeAreaView>
   );
 }
@@ -595,6 +744,8 @@ const styles = StyleSheet.create({
   destinationInputContainer: { flexDirection: 'row', alignItems: 'center', backgroundColor: '#f8fafc', height: 52, borderRadius: 12, paddingLeft: 16, paddingRight: 6, borderWidth: 1, borderColor: '#e2e8f0' },
   setLocationBtn: { backgroundColor: '#1d4ed8', paddingHorizontal: 16, paddingVertical: 10, borderRadius: 8, justifyContent: 'center', alignItems: 'center' },
   setLocationBtnText: { color: '#fff', fontSize: 13, fontWeight: '700' },
+  savedAddrChip: { flexDirection: 'row', alignItems: 'center', backgroundColor: '#eff6ff', paddingHorizontal: 12, paddingVertical: 7, borderRadius: 16, marginRight: 8, maxWidth: 220, borderWidth: 1, borderColor: '#bfdbfe' },
+  savedAddrText: { fontSize: 12, fontWeight: '600', color: '#1e3a8a', marginLeft: 5 },
   searchSection: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, marginBottom: 20 },
   searchBar: { flex: 1, flexDirection: 'row', alignItems: 'center', backgroundColor: '#ffffff', height: 50, borderRadius: 12, paddingHorizontal: 16, borderWidth: 1, borderColor: '#e2e8f0', marginRight: 12 },
   searchInput: { flex: 1, marginLeft: 8, fontSize: 15, color: '#0f172a' },

@@ -1,11 +1,29 @@
 import { Router } from 'express';
-import { getPendingNurses, verifyNurse } from '../controllers/admin.controller';
+import {
+  adminLogin,
+  getOverview,
+  getPendingNurses,
+  getAllNurses,
+  getAllPatients,
+  verifyNurse,
+  updateNurseStatus,
+  updateUserByAdmin,
+  getAllBookings,
+  getAllTelehealth,
+} from '../controllers/admin.controller';
+import { adminAuthMiddleware } from '../middlewares/auth.middleware';
 
 const router = Router();
 
-// Ideally, these routes should be protected by an adminAuthMiddleware.
-// For now, they are open or protected by whatever frontend mechanism exists.
-router.get('/nurses/pending', getPendingNurses);
-router.put('/nurses/:id/verify', verifyNurse);
+router.post('/login', adminLogin);
+router.get('/overview', adminAuthMiddleware, getOverview);
+router.get('/patients', adminAuthMiddleware, getAllPatients);
+router.get('/nurses', adminAuthMiddleware, getAllNurses);
+router.get('/nurses/pending', adminAuthMiddleware, getPendingNurses);
+router.put('/nurses/:id/verify', adminAuthMiddleware, verifyNurse);
+router.put('/nurses/:id/status', adminAuthMiddleware, updateNurseStatus);
+router.patch('/users/:id', adminAuthMiddleware, updateUserByAdmin);
+router.get('/bookings', adminAuthMiddleware, getAllBookings);
+router.get('/telehealth', adminAuthMiddleware, getAllTelehealth);
 
 export default router;

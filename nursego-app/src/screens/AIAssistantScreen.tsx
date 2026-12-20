@@ -1,44 +1,99 @@
-import React, { useState } from 'react';
-import { View, Text, TextInput, TouchableOpacity, ScrollView, StyleSheet, KeyboardAvoidingView, Platform } from 'react-native';
+import React, { useState, useRef, useEffect } from 'react';
+import { View, Text, TextInput, TouchableOpacity, ScrollView, StyleSheet, KeyboardAvoidingView, Platform, ActivityIndicator } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 
+const BASE_URL = process.env.EXPO_PUBLIC_API_URL || 'https://nursenow.onrender.com';
+
+interface MessageItem {
+  id: string;
+  text: string;
+  sender: 'USER' | 'AI';
+  time: string;
+  recommendedService?: { name: string; screen: string } | null;
+}
+
 export default function AIAssistantScreen({ navigation }: any) {
   const [message, setMessage] = useState('');
-  const [messages, setMessages] = useState([
-    { id: '1', text: 'Hi there! I am the NurseGo AI Triage Assistant. What symptoms are you experiencing today?', sender: 'AI', time: 'Just now' },
+  const [isTyping, setIsTyping] = useState(false);
+  const scrollViewRef = useRef<ScrollView>(null);
+  const [messages, setMessages] = useState<MessageItem[]>([
+    {
+      id: '1',
+      text: 'Hi there! I am the NurseGo AI Triage Assistant. Tell me your symptoms or which home nursing service you are looking for.',
+      sender: 'AI',
+      time: 'Just now',
+    },
   ]);
 
-  const handleSend = () => {
-    if (!message.trim()) return;
-    
-    const userMsg = {
-      id: Date.now().toString(),
-      text: message,
-      sender: 'USER',
-      time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-    };
-    
-    setMessages(prev => [...prev, userMsg]);
-    setMessage('');
+  useEffect(() => {
+    scrollViewRef.current?.scrollToEnd({ animated: true });
+  }, [messages, isTyping]);
 
-    // Simulate AI typing and response
-    setTimeout(() => {
-      let aiResponse = 'Based on your symptoms, I recommend booking an IV Nurse for hydration.';
-      if (userMsg.text.toLowerCase().includes('cut') || userMsg.text.toLowerCase().includes('wound')) {
-        aiResponse = 'For cuts and wounds, please book our Wound Care / Dressing service so a nurse can properly clean and bandage it.';
-      } else if (userMsg.text.toLowerCase().includes('emergency') || userMsg.text.toLowerCase().includes('heart')) {
-        aiResponse = '🚨 This sounds like a medical emergency. Please call your local emergency services (112 or 911) immediately.';
-      }
-      
-      setMessages(prev => [...prev, {
-        id: (Date.now() + 1).toString(),
-        text: aiResponse,
-        sender: 'AI',
-        time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-      }]);
-    }, 1500);
+  const handleSend = async (overrideText?: string) => {
+    const textToSend = (overrideText ?? message).trim();
+    if (!textToSend || isTyping) return;
+
+    const userMsg: MessageItem = {
+      id: Date.now().toString(),
+      text: textToSend,
+      sender: 'USER',
+      time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+    };
+
+    const nextHistory = [...messages, userMsg];
+    setMessages(nextHistory);
+    if (!overrideText) setMessage('');
+    setIsTyping(true);
+
+    try {
+      const res = await fetch(`${BASE_URL}/api/ai/chat`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          message: textToSend,
+          history: nextHistory.slice(-8).map((m) => ({ sender: m.sender, text: m.text })),
+        }),
+      });
+      const data = await res.json();
+      const replyText =
+        data?.reply ||
+        'I could not reach the NurseGo triage service right now. Please try again or book a Telehealth Consult.';
+
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: (Date.now() + 1).toString(),
+          text: replyText,
+          sender: 'AI',
+          time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+          recommendedService: data?.recommendedService || null,
+        },
+      ]);
+    } catch {
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: (Date.now() + 1).toString(),
+          text: 'Network error connecting to NurseGo AI. Please check your internet and try again.',
+          sender: 'AI',
+          time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+        },
+      ]);
+    } finally {
+      setIsTyping(false);
+    }
+  };
+
+  const handleQuickAction = (rec: { name: string; screen: string }) => {
+    if (rec.screen === 'VideoConsult') {
+      navigation.navigate('VideoConsult');
+    } else if (rec.screen === 'Subscription') {
+      navigation.navigate('Subscription');
+    } else {
+      navigation.navigate('Patient');
+    }
   };
 
   return (
@@ -54,14 +109,22 @@ export default function AIAssistantScreen({ navigation }: any) {
         <View style={{ width: 24 }} />
       </LinearGradient>
 
-      <KeyboardAvoidingView 
-        style={styles.keyboardView} 
+      <KeyboardAvoidingView
+        style={styles.keyboardView}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       >
-        <ScrollView style={styles.chatArea} contentContainerStyle={styles.chatContent}>
+        <ScrollView ref={scrollViewRef} style={styles.chatArea} contentContainerStyle={styles.chatContent}>
           <View style={styles.disclaimer}>
             <Text style={styles.disclaimerText}>AI recommendations do not replace professional medical advice.</Text>
           </View>
+
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 16 }}>
+            {['Fever & body ache', 'Wound dressing care', 'Post-surgery care', 'Physiotherapy for back pain'].map((q) => (
+              <TouchableOpacity key={q} style={styles.chip} onPress={() => handleSend(q)}>
+                <Text style={styles.chipText}>{q}</Text>
+              </TouchableOpacity>
+            ))}
+          </ScrollView>
 
           {messages.map((msg) => {
             const isUser = msg.sender === 'USER';
@@ -72,14 +135,37 @@ export default function AIAssistantScreen({ navigation }: any) {
                     <Ionicons name="medical" size={16} color="#fff" />
                   </View>
                 )}
-                <View style={[styles.bubble, isUser ? styles.bubbleUser : styles.bubbleAI]}>
-                  <Text style={[styles.bubbleText, isUser ? styles.bubbleTextUser : styles.bubbleTextAI]}>
-                    {msg.text}
-                  </Text>
+                <View style={{ flexShrink: 1 }}>
+                  <View style={[styles.bubble, isUser ? styles.bubbleUser : styles.bubbleAI]}>
+                    <Text style={[styles.bubbleText, isUser ? styles.bubbleTextUser : styles.bubbleTextAI]}>
+                      {msg.text}
+                    </Text>
+                  </View>
+                  {!isUser && msg.recommendedService && (
+                    <TouchableOpacity
+                      style={styles.actionChip}
+                      onPress={() => handleQuickAction(msg.recommendedService!)}
+                    >
+                      <Ionicons name="calendar-outline" size={14} color="#fff" />
+                      <Text style={styles.actionChipText}>Open {msg.recommendedService.name}</Text>
+                    </TouchableOpacity>
+                  )}
                 </View>
               </View>
             );
           })}
+
+          {isTyping && (
+            <View style={[styles.messageRow, styles.messageRowAI]}>
+              <View style={styles.aiAvatar}>
+                <Ionicons name="medical" size={16} color="#fff" />
+              </View>
+              <View style={[styles.bubble, styles.bubbleAI, { flexDirection: 'row', alignItems: 'center' }]}>
+                <ActivityIndicator size="small" color="#0f766e" style={{ marginRight: 8 }} />
+                <Text style={styles.bubbleTextAI}>Analyzing symptoms...</Text>
+              </View>
+            </View>
+          )}
         </ScrollView>
 
         <View style={styles.inputArea}>
@@ -92,7 +178,11 @@ export default function AIAssistantScreen({ navigation }: any) {
               onChangeText={setMessage}
               multiline
             />
-            <TouchableOpacity onPress={handleSend} style={[styles.sendBtn, !message.trim() && styles.sendBtnDisabled]}>
+            <TouchableOpacity
+              onPress={() => handleSend()}
+              disabled={!message.trim() || isTyping}
+              style={[styles.sendBtn, (!message.trim() || isTyping) && styles.sendBtnDisabled]}
+            >
               <Ionicons name="arrow-up" size={20} color="#fff" />
             </TouchableOpacity>
           </View>
@@ -108,28 +198,25 @@ const styles = StyleSheet.create({
   backBtn: { padding: 8, marginLeft: -8 },
   headerTitleContainer: { flexDirection: 'row', alignItems: 'center' },
   headerTitle: { fontSize: 18, fontWeight: '800', color: '#fff' },
-  
   keyboardView: { flex: 1, backgroundColor: '#f8fafc', borderTopLeftRadius: 24, borderTopRightRadius: 24, overflow: 'hidden' },
   chatArea: { flex: 1 },
   chatContent: { padding: 16, paddingBottom: 32 },
-  
-  disclaimer: { alignSelf: 'center', backgroundColor: '#fef3c7', paddingHorizontal: 16, paddingVertical: 8, borderRadius: 100, marginBottom: 24 },
+  disclaimer: { alignSelf: 'center', backgroundColor: '#fef3c7', paddingHorizontal: 16, paddingVertical: 8, borderRadius: 100, marginBottom: 16 },
   disclaimerText: { fontSize: 11, color: '#d97706', fontWeight: '700' },
-
-  messageRow: { flexDirection: 'row', marginBottom: 20, maxWidth: '85%' },
+  chip: { backgroundColor: '#e2e8f0', paddingHorizontal: 12, paddingVertical: 8, borderRadius: 16, marginRight: 8 },
+  chipText: { fontSize: 12, fontWeight: '700', color: '#334155' },
+  messageRow: { flexDirection: 'row', marginBottom: 20, maxWidth: '88%' },
   messageRowUser: { alignSelf: 'flex-end', justifyContent: 'flex-end' },
   messageRowAI: { alignSelf: 'flex-start', justifyContent: 'flex-start' },
-  
   aiAvatar: { width: 32, height: 32, borderRadius: 16, backgroundColor: '#0f766e', alignItems: 'center', justifyContent: 'center', marginRight: 12, alignSelf: 'flex-end', marginBottom: 4 },
-  
   bubble: { padding: 16, borderRadius: 20 },
   bubbleUser: { backgroundColor: '#0f172a', borderBottomRightRadius: 4 },
   bubbleAI: { backgroundColor: '#fff', borderBottomLeftRadius: 4, shadowColor: '#000', shadowOffset: { width: 0, height: 4 }, shadowOpacity: 0.05, shadowRadius: 10, elevation: 2, borderWidth: 1, borderColor: '#f1f5f9' },
-  
-  bubbleText: { fontSize: 16, lineHeight: 24 },
+  bubbleText: { fontSize: 15, lineHeight: 22 },
   bubbleTextUser: { color: '#fff' },
   bubbleTextAI: { color: '#334155' },
-
+  actionChip: { flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', backgroundColor: '#0f766e', paddingHorizontal: 14, paddingVertical: 8, borderRadius: 14, marginTop: 8 },
+  actionChipText: { color: '#fff', fontSize: 12, fontWeight: '700', marginLeft: 6 },
   inputArea: { padding: 16, backgroundColor: '#fff', borderTopWidth: 1, borderTopColor: '#f1f5f9' },
   inputWrapper: { flexDirection: 'row', alignItems: 'flex-end', backgroundColor: '#f8fafc', borderRadius: 28, paddingLeft: 20, paddingRight: 8, paddingVertical: 8, borderWidth: 1, borderColor: '#e2e8f0' },
   input: { flex: 1, maxHeight: 120, paddingVertical: 10, paddingRight: 12, fontSize: 16, color: '#0f172a' },

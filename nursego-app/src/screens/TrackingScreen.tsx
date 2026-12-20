@@ -225,8 +225,8 @@ export default function TrackingScreen({ route, navigation }: any) {
                 style={styles.avatar} 
               />
               <View style={styles.nurseDetails}>
-                <Text style={styles.nurseName}>{nurse?.name || 'Asha Johnson'}</Text>
-                <Text style={styles.nurseRole}>{nurse?.skills || 'Certified IV Specialist'} • {nurse?.experience || 5} yrs exp</Text>
+                <Text style={styles.nurseName}>{nurse?.name || 'Assigned Nurse'}</Text>
+                <Text style={styles.nurseRole}>{nurse?.skills || 'Certified Nurse'} • {nurse?.experience || 1} yrs exp</Text>
                 
                 <View style={styles.badgesRow}>
                   <View style={styles.badge}>

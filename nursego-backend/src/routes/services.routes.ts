@@ -1,11 +1,12 @@
 import { Router } from 'express';
-import { getServices, addService, deleteService } from '../controllers/services.controller';
-import { authMiddleware } from '../middlewares/auth.middleware';
+import { getServices, addService, updateService, deleteService } from '../controllers/services.controller';
+import { adminAuthMiddleware } from '../middlewares/auth.middleware';
 
 const router = Router();
 
 router.get('/', getServices);
-router.post('/', addService); // Ideally protected by admin auth middleware
-router.delete('/:id', deleteService); // Ideally protected by admin auth middleware
+router.post('/', adminAuthMiddleware, addService);
+router.put('/:id', adminAuthMiddleware, updateService);
+router.delete('/:id', adminAuthMiddleware, deleteService);
 
 export default router;

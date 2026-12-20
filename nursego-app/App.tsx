@@ -59,7 +59,7 @@ export default function App() {
     checkAuth();
 
     // Prevent Render Free Tier from sleeping while the app is open
-    const BASE_URL = process.env.EXPO_PUBLIC_API_URL || 'http://localhost:3000';
+    const BASE_URL = process.env.EXPO_PUBLIC_API_URL || 'https://nursenow.onrender.com';
     if (BASE_URL.includes('onrender.com')) {
       const pingInterval = setInterval(() => {
         fetch(`${BASE_URL}/health`).catch(() => {});

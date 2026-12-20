@@ -1,11 +1,13 @@
 import { Router } from 'express';
-import { createBooking, getPatientBookings, getAvailableBookings, getNearbyNurses, acceptBooking, completeBooking, getBooking, cancelAssignment, updateNurseLocation, createTreatmentReport, createReview } from '../controllers/bookings.controller';
+import { createBooking, getPatientBookings, getNurseBookings, getRecordsCount, getAvailableBookings, getNearbyNurses, acceptBooking, completeBooking, getBooking, cancelAssignment, updateNurseLocation, createTreatmentReport, createReview } from '../controllers/bookings.controller';
 import { authMiddleware } from '../middlewares/auth.middleware';
 
 const router = Router();
 
 router.post('/', createBooking);
 router.get('/patient', authMiddleware, getPatientBookings);
+router.get('/nurse', authMiddleware, getNurseBookings);
+router.get('/records-count', authMiddleware, getRecordsCount);
 router.get('/nearby-nurses', getNearbyNurses);
 router.get('/available', authMiddleware, getAvailableBookings);
 router.get('/:id', authMiddleware, getBooking);

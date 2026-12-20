@@ -1,13 +1,112 @@
-import React, { useState } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, ScrollView, TextInput, Image, Alert } from 'react-native';
+import React, { useState, useCallback } from 'react';
+import {
+  View,
+  Text,
+  StyleSheet,
+  TouchableOpacity,
+  ScrollView,
+  TextInput,
+  Alert,
+  Modal,
+  ActivityIndicator,
+  Share,
+} from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { useFocusEffect } from '@react-navigation/native';
+
+const BASE_URL = process.env.EXPO_PUBLIC_API_URL || 'https://nursenow.onrender.com';
 
 export default function FamilyDashboardScreen({ navigation }: any) {
-  const [patients] = useState([
-    { id: 1, name: 'Anil Johnson', relation: 'Father', status: 'Healthy', lastVisit: '2 days ago', upcoming: null },
-    { id: 2, name: 'Sita Johnson', relation: 'Mother', status: 'Nurse En Route', lastVisit: 'Today', upcoming: 'IV Injection' }
-  ]);
+  const [members, setMembers] = useState<any[]>([]);
+  const [isSubscribed, setIsSubscribed] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [addVisible, setAddVisible] = useState(false);
+  const [form, setForm] = useState({ name: '', relation: '', phone: '', uhid: '' });
+  const [saving, setSaving] = useState(false);
+
+  const loadFamilyData = async () => {
+    try {
+      const userStr = await AsyncStorage.getItem('user');
+      const u = userStr ? JSON.parse(userStr) : null;
+      const token = u?.token || (await AsyncStorage.getItem('token'));
+      setIsSubscribed(Boolean(u?.isSubscribed));
+      if (!token) return;
+
+      const [famRes, walletRes] = await Promise.all([
+        fetch(`${BASE_URL}/api/family`, { headers: { Authorization: `Bearer ${token}` } }),
+        fetch(`${BASE_URL}/api/payments/wallet`, { headers: { Authorization: `Bearer ${token}` } }),
+      ]);
+      const famData = await famRes.json();
+      const walletData = await walletRes.json();
+
+      if (famData.success && Array.isArray(famData.members)) {
+        setMembers(famData.members);
+      }
+      if (walletData.success) {
+        setIsSubscribed(Boolean(walletData.isSubscribed));
+      }
+    } catch (e) {
+      console.error('Load family error:', e);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useFocusEffect(
+    useCallback(() => {
+      loadFamilyData();
+    }, [])
+  );
+
+  const handleAddMember = async () => {
+    if (!form.name.trim() || !form.relation.trim()) {
+      Alert.alert('Missing Info', 'Please enter the family member’s name and relation.');
+      return;
+    }
+    setSaving(true);
+    try {
+      const userStr = await AsyncStorage.getItem('user');
+      const u = userStr ? JSON.parse(userStr) : null;
+      const token = u?.token || (await AsyncStorage.getItem('token'));
+      const res = await fetch(`${BASE_URL}/api/family`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify(form),
+      });
+      const data = await res.json();
+      if (data.success) {
+        setAddVisible(false);
+        setForm({ name: '', relation: '', phone: '', uhid: '' });
+        loadFamilyData();
+      } else {
+        Alert.alert('Error', data.message || 'Could not add family member.');
+      }
+    } catch {
+      Alert.alert('Error', 'Network error.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleRemoveMember = async (id: string) => {
+    try {
+      const userStr = await AsyncStorage.getItem('user');
+      const u = userStr ? JSON.parse(userStr) : null;
+      const token = u?.token || (await AsyncStorage.getItem('token'));
+      await fetch(`${BASE_URL}/api/family/${id}`, {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      setMembers((prev) => prev.filter((m) => m.id !== id));
+    } catch {
+      Alert.alert('Error', 'Could not remove family member.');
+    }
+  };
 
   return (
     <SafeAreaView style={styles.container}>
@@ -16,107 +115,178 @@ export default function FamilyDashboardScreen({ navigation }: any) {
           <Ionicons name="arrow-back" size={24} color="#0f172a" />
         </TouchableOpacity>
         <Text style={styles.headerTitle}>Family Dashboard</Text>
-        <TouchableOpacity style={styles.addBtn}>
+        <TouchableOpacity style={styles.addBtn} onPress={() => setAddVisible(true)}>
           <Ionicons name="person-add" size={20} color="#1d4ed8" />
         </TouchableOpacity>
       </View>
 
       <ScrollView contentContainerStyle={styles.content}>
-        <TouchableOpacity 
-          style={styles.premiumBanner}
+        <TouchableOpacity
+          style={[styles.premiumBanner, !isSubscribed && { backgroundColor: '#334155' }]}
           onPress={() => navigation.navigate('Subscription')}
           activeOpacity={0.9}
         >
-          <Ionicons name="shield-checkmark" size={24} color="#fff" />
+          <Ionicons name={isSubscribed ? 'shield-checkmark' : 'sparkles'} size={24} color="#fff" />
           <View style={{ marginLeft: 12, flex: 1 }}>
-            <Text style={styles.bannerTitle}>NurseGo Care+ Active</Text>
-            <Text style={styles.bannerDesc}>You are receiving real-time alerts for all linked family members.</Text>
+            <Text style={styles.bannerTitle}>
+              {isSubscribed ? 'NurseGo Care+ Active' : 'Upgrade to NurseGo Care+'}
+            </Text>
+            <Text style={styles.bannerDesc}>
+              {isSubscribed
+                ? 'Priority family care alerts and 10% procedure discounts enabled.'
+                : 'Subscribe to unlock 10% discounts and priority family alerts.'}
+            </Text>
           </View>
         </TouchableOpacity>
 
-        <Text style={styles.sectionTitle}>Linked Loved Ones</Text>
+        <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
+          <Text style={[styles.sectionTitle, { marginBottom: 0 }]}>Linked Loved Ones</Text>
+          <TouchableOpacity onPress={() => setAddVisible(true)}>
+            <Text style={{ color: '#1d4ed8', fontWeight: '700' }}>+ Add Member</Text>
+          </TouchableOpacity>
+        </View>
 
-        {patients.map(patient => (
-          <View key={patient.id} style={styles.patientCard}>
-            <View style={styles.patientHeader}>
-              <View style={styles.avatar}>
-                <Text style={styles.avatarText}>{patient.name.charAt(0)}</Text>
-              </View>
-              <View style={styles.patientInfo}>
-                <Text style={styles.patientName}>{patient.name}</Text>
-                <Text style={styles.patientRelation}>{patient.relation}</Text>
-              </View>
-              <View style={[styles.statusBadge, patient.status === 'Nurse En Route' && styles.statusActive]}>
-                <Text style={[styles.statusText, patient.status === 'Nurse En Route' && styles.statusTextActive]}>
-                  {patient.status}
-                </Text>
-              </View>
-            </View>
-
-            <View style={styles.divider} />
-
-            <View style={styles.patientDetails}>
-              <View style={styles.detailItem}>
-                <Text style={styles.detailLabel}>Last Visit</Text>
-                <Text style={styles.detailValue}>{patient.lastVisit}</Text>
-              </View>
-              <View style={styles.detailItem}>
-                <Text style={styles.detailLabel}>Next Due</Text>
-                <Text style={styles.detailValue}>{patient.upcoming || 'None'}</Text>
-              </View>
-            </View>
-
-            {patient.status === 'Nurse En Route' && (
-              <TouchableOpacity 
-                style={styles.trackBtn} 
-                onPress={() => navigation.navigate('Tracking', { bookingId: 'mock-id' })}
-              >
-                <Ionicons name="location" size={16} color="#fff" style={{ marginRight: 8 }} />
-                <Text style={styles.trackBtnText}>Track Live GPS</Text>
-              </TouchableOpacity>
-            )}
-
-            <View style={styles.actionRow}>
-              <TouchableOpacity 
-                style={styles.actionBtn}
-                onPress={() => navigation.navigate('HealthRecords')}
-              >
-                <Ionicons name="document-text-outline" size={20} color="#1d4ed8" />
-                <Text style={styles.actionText}>Health Reports</Text>
-              </TouchableOpacity>
-              <TouchableOpacity 
-                style={styles.actionBtn}
-                onPress={() => navigation.navigate('Medication')}
-              >
-                <Ionicons name="medical-outline" size={20} color="#1d4ed8" />
-                <Text style={styles.actionText}>Medications</Text>
-              </TouchableOpacity>
-            </View>
+        {loading ? (
+          <ActivityIndicator color="#1d4ed8" style={{ marginVertical: 30 }} />
+        ) : members.length === 0 ? (
+          <View style={styles.emptyCard}>
+            <Ionicons name="people-outline" size={48} color="#cbd5e1" />
+            <Text style={styles.emptyTitle}>No Family Members Linked</Text>
+            <Text style={styles.emptySub}>
+              Add parents or loved ones using their phone or UHID to view their real visit status and health reports.
+            </Text>
+            <TouchableOpacity style={styles.addMemberPrimaryBtn} onPress={() => setAddVisible(true)}>
+              <Text style={styles.addMemberPrimaryText}>Link Family Member</Text>
+            </TouchableOpacity>
           </View>
-        ))}
+        ) : (
+          members.map((member) => {
+            const active = member.activeBooking;
+            return (
+              <View key={member.id} style={styles.patientCard}>
+                <View style={styles.patientHeader}>
+                  <View style={styles.avatar}>
+                    <Text style={styles.avatarText}>{member.name.charAt(0).toUpperCase()}</Text>
+                  </View>
+                  <View style={styles.patientInfo}>
+                    <Text style={styles.patientName}>{member.name}</Text>
+                    <Text style={styles.patientRelation}>
+                      {member.relation}
+                      {member.uhid ? ` • ${member.uhid}` : ''}
+                    </Text>
+                  </View>
+                  <TouchableOpacity onPress={() => handleRemoveMember(member.id)} style={{ padding: 6 }}>
+                    <Ionicons name="trash-outline" size={18} color="#94a3b8" />
+                  </TouchableOpacity>
+                </View>
 
-        <TouchableOpacity 
+                <View style={styles.divider} />
+
+                <View style={styles.patientDetails}>
+                  <View style={styles.detailItem}>
+                    <Text style={styles.detailLabel}>Last Visit</Text>
+                    <Text style={styles.detailValue}>{member.lastVisit || 'No visits yet'}</Text>
+                  </View>
+                  <View style={styles.detailItem}>
+                    <Text style={styles.detailLabel}>Saved Reports</Text>
+                    <Text style={styles.detailValue}>{member.reportsCount || 0} reports</Text>
+                  </View>
+                </View>
+
+                {active && (
+                  <TouchableOpacity
+                    style={styles.trackBtn}
+                    onPress={() => navigation.navigate('Tracking', { bookingId: active.id })}
+                  >
+                    <Ionicons name="location" size={16} color="#fff" style={{ marginRight: 8 }} />
+                    <Text style={styles.trackBtnText}>Track Live Visit ({active.service?.name || 'Active'})</Text>
+                  </TouchableOpacity>
+                )}
+
+                <View style={styles.actionRow}>
+                  <TouchableOpacity
+                    style={styles.actionBtn}
+                    onPress={() => navigation.navigate('HealthRecords')}
+                  >
+                    <Ionicons name="document-text-outline" size={20} color="#1d4ed8" />
+                    <Text style={styles.actionText}>Health Reports</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    style={styles.actionBtn}
+                    onPress={() => navigation.navigate('Medication')}
+                  >
+                    <Ionicons name="medical-outline" size={20} color="#1d4ed8" />
+                    <Text style={styles.actionText}>Medications</Text>
+                  </TouchableOpacity>
+                </View>
+              </View>
+            );
+          })
+        )}
+
+        <TouchableOpacity
           style={styles.inviteCard}
-          onPress={() => {
-            import('react-native').then(({ Share, Alert }) => {
-              const url = `nursego://family/invite/${Math.random().toString(36).substring(7)}`;
-              Share.share({
-                message: `Join my NurseGo Family Dashboard to securely manage our healthcare. Tap the link to join: ${url}`,
-              }).catch(err => Alert.alert('Error', err.message));
-            });
+          onPress={async () => {
+            const userStr = await AsyncStorage.getItem('user');
+            const u = userStr ? JSON.parse(userStr) : null;
+            const code = u?.uhid || 'NURSEGO';
+            Share.share({
+              message: `Join my NurseGo Family Dashboard using my UHID (${code}) on the NurseGo app!`,
+            }).catch(() => {});
           }}
         >
           <View style={styles.inviteIcon}>
             <Ionicons name="link" size={24} color="#0f766e" />
           </View>
           <View style={{ flex: 1 }}>
-            <Text style={styles.inviteTitle}>Link Another Member</Text>
-            <Text style={styles.inviteDesc}>Enter their UHID or share an invite link.</Text>
+            <Text style={styles.inviteTitle}>Share Your UHID Invite</Text>
+            <Text style={styles.inviteDesc}>Send your UHID so family members can link accounts.</Text>
           </View>
           <Ionicons name="chevron-forward" size={20} color="#94a3b8" />
         </TouchableOpacity>
-
       </ScrollView>
+
+      <Modal visible={addVisible} transparent animationType="fade" onRequestClose={() => setAddVisible(false)}>
+        <View style={styles.modalOverlay}>
+          <View style={styles.modalCard}>
+            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
+              <Text style={styles.modalTitle}>Link Family Member</Text>
+              <TouchableOpacity onPress={() => setAddVisible(false)}>
+                <Ionicons name="close" size={24} color="#64748b" />
+              </TouchableOpacity>
+            </View>
+            <TextInput
+              style={styles.input}
+              placeholder="Full Name *"
+              value={form.name}
+              onChangeText={(t) => setForm({ ...form, name: t })}
+            />
+            <TextInput
+              style={styles.input}
+              placeholder="Relation (e.g. Mother, Father, Spouse) *"
+              value={form.relation}
+              onChangeText={(t) => setForm({ ...form, relation: t })}
+            />
+            <TextInput
+              style={styles.input}
+              placeholder="Phone Number (Optional — links their account)"
+              keyboardType="phone-pad"
+              value={form.phone}
+              onChangeText={(t) => setForm({ ...form, phone: t })}
+            />
+            <TextInput
+              style={styles.input}
+              placeholder="UHID (Optional — e.g. NN-1A2B3C)"
+              autoCapitalize="characters"
+              value={form.uhid}
+              onChangeText={(t) => setForm({ ...form, uhid: t })}
+            />
+            <TouchableOpacity style={styles.addMemberPrimaryBtn} onPress={handleAddMember} disabled={saving}>
+              <Text style={styles.addMemberPrimaryText}>{saving ? 'Saving...' : 'Save Family Member'}</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      </Modal>
     </SafeAreaView>
   );
 }
@@ -132,6 +302,11 @@ const styles = StyleSheet.create({
   bannerTitle: { color: '#fff', fontSize: 16, fontWeight: '800', marginBottom: 4 },
   bannerDesc: { color: '#bfdbfe', fontSize: 13, lineHeight: 18 },
   sectionTitle: { fontSize: 18, fontWeight: '800', color: '#0f172a', marginBottom: 16 },
+  emptyCard: { backgroundColor: '#fff', borderRadius: 20, padding: 28, alignItems: 'center', marginBottom: 16 },
+  emptyTitle: { fontSize: 17, fontWeight: '800', color: '#334155', marginTop: 12 },
+  emptySub: { fontSize: 13, color: '#64748b', textAlign: 'center', lineHeight: 19, marginTop: 6, marginBottom: 18 },
+  addMemberPrimaryBtn: { backgroundColor: '#1d4ed8', borderRadius: 12, paddingHorizontal: 20, paddingVertical: 14, alignItems: 'center', width: '100%' },
+  addMemberPrimaryText: { color: '#fff', fontWeight: '800', fontSize: 15 },
   patientCard: { backgroundColor: '#fff', borderRadius: 20, padding: 20, marginBottom: 16, shadowColor: '#000', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.05, shadowRadius: 8, elevation: 3 },
   patientHeader: { flexDirection: 'row', alignItems: 'center', marginBottom: 16 },
   avatar: { width: 48, height: 48, borderRadius: 24, backgroundColor: '#e0e7ff', alignItems: 'center', justifyContent: 'center', marginRight: 12 },
@@ -139,10 +314,6 @@ const styles = StyleSheet.create({
   patientInfo: { flex: 1 },
   patientName: { fontSize: 16, fontWeight: '800', color: '#0f172a' },
   patientRelation: { fontSize: 13, color: '#64748b', fontWeight: '500' },
-  statusBadge: { backgroundColor: '#f1f5f9', paddingHorizontal: 10, paddingVertical: 4, borderRadius: 12 },
-  statusActive: { backgroundColor: '#fef2f2', borderWidth: 1, borderColor: '#fca5a5' },
-  statusText: { fontSize: 12, fontWeight: '700', color: '#64748b' },
-  statusTextActive: { color: '#ef4444' },
   divider: { height: 1, backgroundColor: '#f1f5f9', marginBottom: 16 },
   patientDetails: { flexDirection: 'row', marginBottom: 16 },
   detailItem: { flex: 1 },
@@ -156,5 +327,9 @@ const styles = StyleSheet.create({
   inviteCard: { flexDirection: 'row', alignItems: 'center', backgroundColor: '#ecfdf5', padding: 20, borderRadius: 20, borderWidth: 1, borderColor: '#d1fae5', marginTop: 8 },
   inviteIcon: { width: 48, height: 48, borderRadius: 24, backgroundColor: '#ccfbf1', alignItems: 'center', justifyContent: 'center', marginRight: 16 },
   inviteTitle: { fontSize: 16, fontWeight: '800', color: '#065f46', marginBottom: 4 },
-  inviteDesc: { fontSize: 13, color: '#047857' }
+  inviteDesc: { fontSize: 13, color: '#047857' },
+  modalOverlay: { flex: 1, backgroundColor: 'rgba(15,23,42,0.6)', justifyContent: 'center', padding: 20 },
+  modalCard: { backgroundColor: '#fff', borderRadius: 24, padding: 24 },
+  modalTitle: { fontSize: 18, fontWeight: '800', color: '#0f172a' },
+  input: { backgroundColor: '#f8fafc', borderWidth: 1, borderColor: '#e2e8f0', borderRadius: 12, paddingHorizontal: 14, paddingVertical: 12, fontSize: 15, marginBottom: 12, color: '#0f172a' },
 });

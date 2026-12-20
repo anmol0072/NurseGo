@@ -14,6 +14,10 @@ import settingsRoutes from './routes/settings.routes';
 import servicesRoutes from './routes/services.routes';
 import documentsRoutes from './routes/documents.routes';
 import adminRoutes from './routes/admin.routes';
+import aiRoutes from './routes/ai.routes';
+import telehealthRoutes from './routes/telehealth.routes';
+import addressesRoutes from './routes/addresses.routes';
+import familyRoutes from './routes/family.routes';
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -31,6 +35,10 @@ app.use('/api/upload', uploadRoutes);
 app.use('/api/settings', settingsRoutes);
 app.use('/api/services', servicesRoutes);
 app.use('/api/documents', documentsRoutes);
+app.use('/api/ai', aiRoutes);
+app.use('/api/telehealth', telehealthRoutes);
+app.use('/api/addresses', addressesRoutes);
+app.use('/api/family', familyRoutes);
 
 app.get('/health', (req, res) => {
   res.json({ status: 'ok', message: 'NurseGo API is running smoothly' });

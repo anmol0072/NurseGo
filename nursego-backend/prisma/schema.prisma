@@ -24,6 +24,10 @@ model User {
   twoFactorEnabled Boolean @default(false)
   abhaId          String?  @unique // For ABDM Integration
   isSubscribed    Boolean  @default(false) // For NurseNow Care+
+  walletBalance   Float    @default(0)
+  bloodType       String?
+  allergies       String?
+  weight          String?
   
   // Nurse specific fields
   experience      Int?
@@ -43,6 +47,53 @@ model User {
   nurseBookings   Booking[] @relation("NurseBookings")
   documents       Document[]
   reviews         Review[]  @relation("NurseReviews")
+  savedAddresses  SavedAddress[]
+  familyMembers   FamilyMember[]
+  patientConsults TelehealthConsult[] @relation("PatientConsults")
+  nurseConsults   TelehealthConsult[] @relation("NurseConsults")
+}
+
+model SavedAddress {
+  id          String   @id @default(uuid())
+  userId      String
+  user        User     @relation(fields: [userId], references: [id])
+  label       String   @default("Home")
+  addressLine String
+  landmark    String?
+  latitude    Float?
+  longitude   Float?
+  isDefault   Boolean  @default(false)
+  createdAt   DateTime @default(now())
+}
+
+model FamilyMember {
+  id           String   @id @default(uuid())
+  userId       String
+  user         User     @relation(fields: [userId], references: [id])
+  name         String
+  relation     String
+  phone        String?
+  uhid         String?
+  linkedUserId String?
+  createdAt    DateTime @default(now())
+}
+
+model TelehealthConsult {
+  id              String   @id @default(uuid())
+  patientId       String
+  patient         User     @relation("PatientConsults", fields: [patientId], references: [id])
+  nurseId         String?
+  nurse           User?    @relation("NurseConsults", fields: [nurseId], references: [id])
+  symptoms        String
+  prescriptionUrl String?
+  preferredDate   String
+  preferredSlot   String
+  status          String   @default("PENDING") // PENDING, ACCEPTED, IN_CALL, COMPLETED, CANCELLED
+  meetingRoom     String
+  nurseNotes      String?
+  advice          String?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
 }
 
 model Document {
@@ -80,6 +131,9 @@ model Booking {
   isEmergency    Boolean       @default(false)
   patientLat     Float?
   patientLng     Float?
+  address        String?
+  scheduledDate  String?
+  scheduledTime  String?
   
   prescriptionUrl String?
   paymentStatus   String       @default("PENDING") // PENDING, SUCCESS, FAILED

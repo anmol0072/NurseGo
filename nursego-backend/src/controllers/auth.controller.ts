@@ -45,6 +45,7 @@ export const register = async (req: Request, res: Response): Promise<void> => {
 
     // Hash password
     const hashedPassword = await bcrypt.hash(password, 10);
+    const generatedUhid = `NN-${Math.random().toString(36).substring(2, 8).toUpperCase()}`;
 
     // Create user
     const newUser = await prisma.user.create({
@@ -54,6 +55,7 @@ export const register = async (req: Request, res: Response): Promise<void> => {
         phone: normalizedPhone,
         role: role || 'PATIENT',
         password: hashedPassword,
+        uhid: generatedUhid,
       }
     });
 
@@ -184,6 +186,47 @@ export const me = async (req: Request, res: Response): Promise<void> => {
   } catch (error) {
     console.error('Fetch me error:', error);
     res.status(500).json({ success: false, message: 'Internal server error' });
+  }
+};
+
+export const updateMe = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const userId = (req as any).user?.userId;
+    if (!userId) {
+      res.status(401).json({ success: false, message: 'Unauthorized' });
+      return;
+    }
+
+    const { name, phone, age, gender, address, bloodType, allergies, weight, abhaId, skills, experience, incRegistrationNumber } = req.body;
+
+    const data: Record<string, any> = {};
+    if (name !== undefined) data.name = String(name).trim();
+    if (phone !== undefined) data.phone = String(phone).trim() || null;
+    if (age !== undefined) data.age = age ? Number(age) : null;
+    if (gender !== undefined) data.gender = gender || null;
+    if (address !== undefined) data.address = address || null;
+    if (bloodType !== undefined) data.bloodType = bloodType || null;
+    if (allergies !== undefined) data.allergies = allergies || null;
+    if (weight !== undefined) data.weight = weight || null;
+    if (abhaId !== undefined) data.abhaId = abhaId?.trim() || null;
+    if (skills !== undefined) data.skills = skills || null;
+    if (experience !== undefined) data.experience = experience ? Number(experience) : null;
+    if (incRegistrationNumber !== undefined) data.incRegistrationNumber = incRegistrationNumber?.trim() || null;
+
+    const existing = await prisma.user.findUnique({ where: { id: userId }, select: { uhid: true } });
+    if (existing && !existing.uhid) {
+      data.uhid = `NN-${Math.random().toString(36).substring(2, 8).toUpperCase()}`;
+    }
+
+    const user = await prisma.user.update({
+      where: { id: userId },
+      data,
+    });
+
+    res.json({ success: true, user });
+  } catch (error: any) {
+    console.error('Update me error:', error);
+    res.status(500).json({ success: false, message: error?.message || 'Failed to update profile' });
   }
 };
 

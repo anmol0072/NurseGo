@@ -1,48 +1,72 @@
-import React, { useState } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, ScrollView, Image, Alert } from 'react-native';
+import React, { useState, useCallback } from 'react';
+import { View, Text, StyleSheet, TouchableOpacity, ScrollView, Image, ActivityIndicator } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { useFocusEffect } from '@react-navigation/native';
+
+const BASE_URL = process.env.EXPO_PUBLIC_API_URL || 'https://nursenow.onrender.com';
 
 export default function SubscriptionScreen({ navigation }: any) {
-  const [loading, setLoading] = useState(false);
+  const [isSubscribed, setIsSubscribed] = useState(false);
+  const [checking, setChecking] = useState(true);
 
-  const handleSubscribe = async () => {
-    setLoading(true);
-    // Simulate a payment flow for the pitch demo
-    setTimeout(async () => {
-      try {
-        const userStr = await AsyncStorage.getItem('user');
-        if (userStr) {
-          const user = JSON.parse(userStr);
-          user.isSubscribed = true;
-          await AsyncStorage.setItem('user', JSON.stringify(user));
+  const checkStatus = async () => {
+    try {
+      const userStr = await AsyncStorage.getItem('user');
+      const u = userStr ? JSON.parse(userStr) : null;
+      const token = u?.token || (await AsyncStorage.getItem('token'));
+      if (u?.isSubscribed) setIsSubscribed(true);
+
+      if (token) {
+        const res = await fetch(`${BASE_URL}/api/payments/wallet`, {
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        const data = await res.json();
+        if (data.success) {
+          setIsSubscribed(Boolean(data.isSubscribed));
+          if (u) {
+            u.isSubscribed = Boolean(data.isSubscribed);
+            u.walletBalance = data.walletBalance ?? u.walletBalance;
+            await AsyncStorage.setItem('user', JSON.stringify(u));
+          }
         }
-        Alert.alert('Welcome to Care+!', 'You are now a NurseGo Care+ member. Enjoy your priority booking and 10% discounts!');
-        navigation.goBack();
-      } catch (e) {
-         console.error(e);
-      } finally {
-         setLoading(false);
       }
-    }, 1500);
+    } catch (e) {
+      console.error('Check Care+ status error:', e);
+    } finally {
+      setChecking(false);
+    }
+  };
+
+  useFocusEffect(
+    useCallback(() => {
+      checkStatus();
+    }, [])
+  );
+
+  const handleSubscribe = () => {
+    navigation.navigate('Payment', {
+      total: 499,
+      serviceName: 'NurseGo Care+ Monthly Membership',
+      isSubscriptionFlow: true,
+    });
   };
 
   return (
     <SafeAreaView style={styles.container}>
       <ScrollView contentContainerStyle={{ paddingBottom: 40 }}>
-        {/* Header Image / Graphic */}
         <View style={styles.headerImageContainer}>
-           <Image 
-             source={{uri: 'https://images.unsplash.com/photo-1631217868264-e5b90bb7e133?auto=format&fit=crop&q=80&w=600&h=400'}} 
-             style={styles.headerImage}
-           />
-           <View style={styles.overlay}>
-             <TouchableOpacity style={styles.backBtn} onPress={() => navigation.goBack()}>
-               <Ionicons name="close" size={24} color="#fff" />
-             </TouchableOpacity>
-           </View>
+          <Image
+            source={{ uri: 'https://images.unsplash.com/photo-1631217868264-e5b90bb7e133?auto=format&fit=crop&q=80&w=600&h=400' }}
+            style={styles.headerImage}
+          />
+          <View style={styles.overlay}>
+            <TouchableOpacity style={styles.backBtn} onPress={() => navigation.goBack()}>
+              <Ionicons name="close" size={24} color="#fff" />
+            </TouchableOpacity>
+          </View>
         </View>
 
         <View style={styles.content}>
@@ -50,8 +74,8 @@ export default function SubscriptionScreen({ navigation }: any) {
           <Text style={styles.subtitle}>The ultimate healthcare membership for your family.</Text>
 
           <View style={styles.priceContainer}>
-             <Text style={styles.priceAmount}>₹499</Text>
-             <Text style={styles.priceDuration}>/ month</Text>
+            <Text style={styles.priceAmount}>₹499</Text>
+            <Text style={styles.priceDuration}>/ month</Text>
           </View>
 
           <Text style={styles.benefitsTitle}>Membership Benefits</Text>
@@ -81,8 +105,8 @@ export default function SubscriptionScreen({ navigation }: any) {
               <Ionicons name="videocam" size={20} color="#6366f1" />
             </View>
             <View style={styles.benefitTextContainer}>
-              <Text style={styles.benefitTitle}>Free Telehealth Consult</Text>
-              <Text style={styles.benefitDesc}>Get 1 free video consultation with a senior nurse every month.</Text>
+              <Text style={styles.benefitTitle}>Telehealth Consult Access</Text>
+              <Text style={styles.benefitDesc}>Request priority nurse video consultations and report reviews.</Text>
             </View>
           </View>
 
@@ -92,21 +116,28 @@ export default function SubscriptionScreen({ navigation }: any) {
             </View>
             <View style={styles.benefitTextContainer}>
               <Text style={styles.benefitTitle}>Family Dashboard</Text>
-              <Text style={styles.benefitDesc}>Unlock remote monitoring and deep-links for your loved ones.</Text>
+              <Text style={styles.benefitDesc}>Track linked family members' bookings and health reports securely.</Text>
             </View>
           </View>
-
         </View>
       </ScrollView>
 
-      {/* Sticky Bottom Footer */}
       <View style={styles.footer}>
-        <TouchableOpacity style={styles.subscribeBtn} onPress={handleSubscribe} disabled={loading}>
-          <LinearGradient colors={['#1d4ed8', '#4338ca']} style={styles.gradientBtn} start={{x: 0, y: 0}} end={{x: 1, y: 1}}>
-             <Text style={styles.subscribeBtnText}>{loading ? 'Processing...' : 'Subscribe Now'}</Text>
-          </LinearGradient>
-        </TouchableOpacity>
-        <Text style={styles.termsText}>Cancel anytime. Terms & conditions apply.</Text>
+        {checking ? (
+          <ActivityIndicator color="#1d4ed8" />
+        ) : isSubscribed ? (
+          <View style={styles.activeBadge}>
+            <Ionicons name="checkmark-circle" size={22} color="#16a34a" />
+            <Text style={styles.activeBadgeText}>Care+ Membership Active</Text>
+          </View>
+        ) : (
+          <TouchableOpacity style={styles.subscribeBtn} onPress={handleSubscribe}>
+            <LinearGradient colors={['#1d4ed8', '#4338ca']} style={styles.gradientBtn} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }}>
+              <Text style={styles.subscribeBtnText}>Proceed to Payment • ₹499</Text>
+            </LinearGradient>
+          </TouchableOpacity>
+        )}
+        <Text style={styles.termsText}>Verified payment required via Razorpay or NurseGo Wallet.</Text>
       </View>
     </SafeAreaView>
   );
@@ -135,5 +166,7 @@ const styles = StyleSheet.create({
   subscribeBtn: { width: '100%', height: 56, borderRadius: 28, overflow: 'hidden' },
   gradientBtn: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   subscribeBtnText: { color: '#fff', fontSize: 18, fontWeight: '800' },
-  termsText: { textAlign: 'center', color: '#94a3b8', fontSize: 12, marginTop: 12 }
+  activeBadge: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', backgroundColor: '#dcfce7', height: 56, borderRadius: 28 },
+  activeBadgeText: { color: '#15803d', fontSize: 17, fontWeight: '800', marginLeft: 8 },
+  termsText: { textAlign: 'center', color: '#94a3b8', fontSize: 12, marginTop: 12 },
 });

@@ -1,10 +1,12 @@
-import React, { useState, useEffect, useRef } from 'react';
-import { View, Text, TouchableOpacity, ScrollView, Alert, StyleSheet, Switch, Platform, Image, Linking } from 'react-native';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
+import { View, Text, TouchableOpacity, ScrollView, Alert, StyleSheet, Switch, Platform, Image, Linking, Modal, TextInput } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Location from 'expo-location';
+import * as WebBrowser from 'expo-web-browser';
+import { useFocusEffect } from '@react-navigation/native';
 import MapView, { Marker, PROVIDER_GOOGLE } from 'react-native-maps';
 import SideMenu from '../components/SideMenu';
 import ProfileMenu from '../components/ProfileMenu';
@@ -34,6 +36,46 @@ export default function NurseDashboard({ navigation }: any) {
   const userRef = useRef<any>(null);
   const lastLocationPostRef = useRef<number>(0);
 
+  const [earnings, setEarnings] = useState(0);
+  const [completedCount, setCompletedCount] = useState(0);
+  const [telehealthList, setTelehealthList] = useState<any[]>([]);
+  const [adviceModalConsult, setAdviceModalConsult] = useState<any>(null);
+  const [adviceText, setAdviceText] = useState('');
+  const [notesText, setNotesText] = useState('');
+
+  const loadNurseStatsAndTelehealth = async () => {
+    try {
+      const userStr = await AsyncStorage.getItem('user');
+      const u = userStr ? JSON.parse(userStr) : null;
+      const token = u?.token || (await AsyncStorage.getItem('token'));
+      if (!token) return;
+
+      const [histRes, teleRes] = await Promise.all([
+        fetch(`${BASE_URL}/api/bookings/nurse`, { headers: { Authorization: `Bearer ${token}` } }),
+        fetch(`${BASE_URL}/api/telehealth/nurse`, { headers: { Authorization: `Bearer ${token}` } }),
+      ]);
+      const histData = await histRes.json();
+      if (histData.success && Array.isArray(histData.bookings)) {
+        const completed = histData.bookings.filter((b: any) => b.status === 'COMPLETED');
+        setCompletedCount(completed.length);
+        const totalEarn = completed.reduce((acc: number, b: any) => acc + Number(b.totalAmount || 0) * 0.8, 0);
+        setEarnings(totalEarn);
+        const active = histData.bookings.find((b: any) => b.status === 'ACCEPTED');
+        if (active && !activeJob) setActiveJob(active);
+      }
+      const teleData = await teleRes.json();
+      if (teleData.success && Array.isArray(teleData.consults)) {
+        setTelehealthList(teleData.consults.filter((c: any) => c.status !== 'COMPLETED'));
+      }
+    } catch {}
+  };
+
+  useFocusEffect(
+    useCallback(() => {
+      loadNurseStatsAndTelehealth();
+    }, [])
+  );
+
   useEffect(() => {
     const loadUser = async () => {
       const u = await AsyncStorage.getItem('user');
@@ -56,9 +98,25 @@ export default function NurseDashboard({ navigation }: any) {
       setAvailableJobs((prev: any) => prev.filter((job: any) => job.id !== bookingId));
     });
 
+    socket.on('new_telehealth_request', (consult: any) => {
+      setTelehealthList((prev) => [consult, ...prev.filter((c) => c.id !== consult.id)]);
+    });
+
+    socket.on('telehealth_updated', (updated: any) => {
+      setTelehealthList((prev) => {
+        if (updated.status === 'COMPLETED') {
+          return prev.filter((c) => c.id !== updated.id);
+        }
+        const exists = prev.some((c) => c.id === updated.id);
+        return exists ? prev.map((c) => (c.id === updated.id ? updated : c)) : [updated, ...prev];
+      });
+    });
+
     return () => {
       socket.off('new_booking');
       socket.off('booking_removed');
+      socket.off('new_telehealth_request');
+      socket.off('telehealth_updated');
     };
   }, []);
 
@@ -266,6 +324,77 @@ export default function NurseDashboard({ navigation }: any) {
     setActiveJob(null); // Clear from dashboard once they go to the form
   };
 
+  const handleAcceptTelehealth = async (consultId: string) => {
+    try {
+      const userStr = await AsyncStorage.getItem('user');
+      const u = userStr ? JSON.parse(userStr) : null;
+      const token = u?.token || (await AsyncStorage.getItem('token'));
+      const res = await fetch(`${BASE_URL}/api/telehealth/${consultId}/accept`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const data = await res.json();
+      if (data.success) {
+        setTelehealthList((prev) => prev.map((c) => (c.id === consultId ? data.consult : c)));
+        Alert.alert('Consult Accepted', 'You can now start the video call with the patient.');
+      } else {
+        Alert.alert('Error', data.message || 'Could not accept request.');
+      }
+    } catch {
+      Alert.alert('Network Error', 'Failed to accept telehealth request.');
+    }
+  };
+
+  const handleStartTelehealthCall = async (consult: any) => {
+    try {
+      const userStr = await AsyncStorage.getItem('user');
+      const u = userStr ? JSON.parse(userStr) : null;
+      const token = u?.token || (await AsyncStorage.getItem('token'));
+      const res = await fetch(`${BASE_URL}/api/telehealth/${consult.id}/start-call`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const data = await res.json();
+      if (data.success) {
+        setTelehealthList((prev) => prev.map((c) => (c.id === consult.id ? data.consult : c)));
+      }
+      const roomUrl = `https://vdo.ninja/?room=${encodeURIComponent(consult.meetingRoom)}&wc`;
+      await WebBrowser.openBrowserAsync(roomUrl);
+    } catch {
+      Alert.alert('Error', 'Could not launch video call room.');
+    }
+  };
+
+  const handleCompleteTelehealth = async () => {
+    if (!adviceModalConsult) return;
+    if (!adviceText.trim()) {
+      Alert.alert('Advice Required', 'Please provide clinical advice or details for the patient.');
+      return;
+    }
+    try {
+      const userStr = await AsyncStorage.getItem('user');
+      const u = userStr ? JSON.parse(userStr) : null;
+      const token = u?.token || (await AsyncStorage.getItem('token'));
+      const res = await fetch(`${BASE_URL}/api/telehealth/${adviceModalConsult.id}/complete`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ advice: adviceText.trim(), nurseNotes: notesText.trim() }),
+      });
+      const data = await res.json();
+      if (data.success) {
+        setTelehealthList((prev) => prev.filter((c) => c.id !== adviceModalConsult.id));
+        setAdviceModalConsult(null);
+        setAdviceText('');
+        setNotesText('');
+        Alert.alert('Completed', 'Your clinical advice has been sent to the patient.');
+      } else {
+        Alert.alert('Error', data.message || 'Could not complete consultation.');
+      }
+    } catch {
+      Alert.alert('Network Error', 'Failed to complete consultation.');
+    }
+  };
+
   return (
     <SafeAreaView style={styles.safeArea}>
       <TermsModal />
@@ -310,13 +439,13 @@ export default function NurseDashboard({ navigation }: any) {
 
         <View style={styles.statsRow}>
           <View style={styles.statBox}>
-            <Text style={styles.statLabel}>Today's Earnings</Text>
-            <Text style={styles.statValue}>₹1,450</Text>
+            <Text style={styles.statLabel}>Total Earnings</Text>
+            <Text style={styles.statValue}>₹{earnings.toFixed(0)}</Text>
           </View>
-          <View style={styles.statBox}>
+          <TouchableOpacity style={styles.statBox} onPress={() => navigation.navigate('BookingHistory')}>
             <Text style={styles.statLabel}>Completed Visits</Text>
-            <Text style={styles.statValue}>3</Text>
-          </View>
+            <Text style={styles.statValue}>{completedCount}</Text>
+          </TouchableOpacity>
         </View>
 
         {/* Map & Live Location */}
@@ -444,7 +573,107 @@ export default function NurseDashboard({ navigation }: any) {
           </View>
         )}
 
+        {/* Telehealth Video Consultation Queue */}
+        <View style={{ marginTop: 28 }}>
+          <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
+            <Text style={{ fontSize: 18, fontWeight: '800', color: '#0f172a' }}>Telehealth Consult Requests</Text>
+            <TouchableOpacity onPress={loadNurseStatsAndTelehealth}>
+              <Text style={{ color: '#0f766e', fontWeight: '700', fontSize: 13 }}>Refresh</Text>
+            </TouchableOpacity>
+          </View>
+
+          {telehealthList.length === 0 ? (
+            <View style={{ backgroundColor: '#fff', borderRadius: 16, padding: 20, borderWidth: 1, borderColor: '#e2e8f0', alignItems: 'center' }}>
+              <Ionicons name="videocam-outline" size={28} color="#94a3b8" />
+              <Text style={{ color: '#64748b', marginTop: 8, fontWeight: '600' }}>No pending telehealth requests right now.</Text>
+            </View>
+          ) : (
+            telehealthList.map((c) => {
+              const isMine = c.nurseId && user?.id && c.nurseId === user.id;
+              return (
+                <View key={c.id} style={[styles.alertCard, { borderColor: '#99f6e4', marginBottom: 14 }]}>
+                  <View style={styles.alertHeader}>
+                    <Text style={[styles.alertTitle, { color: '#0f766e', fontSize: 16 }]}>
+                      📹 {c.patient?.name || 'Patient'}
+                    </Text>
+                    <Text style={styles.alertDistance}>{c.preferredDate} • {c.preferredSlot}</Text>
+                  </View>
+                  <Text style={{ fontSize: 14, color: '#334155', marginBottom: 10, lineHeight: 20 }}>{c.symptoms}</Text>
+                  {c.prescriptionUrl && (
+                    <TouchableOpacity onPress={() => Linking.openURL(c.prescriptionUrl)} style={{ marginBottom: 12 }}>
+                      <Text style={{ color: '#1d4ed8', fontWeight: '700' }}>📋 View Patient Uploaded Document</Text>
+                    </TouchableOpacity>
+                  )}
+
+                  {c.status === 'PENDING' && (
+                    <TouchableOpacity style={[styles.actionBtn, styles.acceptBtn]} onPress={() => handleAcceptTelehealth(c.id)}>
+                      <Text style={styles.acceptBtnText}>Accept Telehealth Request</Text>
+                    </TouchableOpacity>
+                  )}
+
+                  {(c.status === 'ACCEPTED' || c.status === 'IN_CALL') && isMine && (
+                    <View style={{ flexDirection: 'row', gap: 10 }}>
+                      <TouchableOpacity
+                        style={[styles.actionBtn, styles.acceptBtn, { backgroundColor: '#1d4ed8', marginHorizontal: 0 }]}
+                        onPress={() => handleStartTelehealthCall(c)}
+                      >
+                        <Text style={styles.acceptBtnText}>
+                          {c.status === 'IN_CALL' ? 'Rejoin Video Call' : 'Start Video Call'}
+                        </Text>
+                      </TouchableOpacity>
+                      <TouchableOpacity
+                        style={[styles.actionBtn, styles.acceptBtn, { marginHorizontal: 0 }]}
+                        onPress={() => setAdviceModalConsult(c)}
+                      >
+                        <Text style={styles.acceptBtnText}>Add Advice</Text>
+                      </TouchableOpacity>
+                    </View>
+                  )}
+                </View>
+              );
+            })
+          )}
+        </View>
+
       </ScrollView>
+
+      <Modal visible={Boolean(adviceModalConsult)} transparent animationType="fade" onRequestClose={() => setAdviceModalConsult(null)}>
+        <View style={{ flex: 1, backgroundColor: 'rgba(15,23,42,0.65)', justifyContent: 'center', padding: 20 }}>
+          <View style={{ backgroundColor: '#fff', borderRadius: 20, padding: 20 }}>
+            <Text style={{ fontSize: 18, fontWeight: '800', color: '#0f172a', marginBottom: 12 }}>
+              Consultation Summary & Advice
+            </Text>
+            <TextInput
+              style={{ backgroundColor: '#f8fafc', borderWidth: 1, borderColor: '#e2e8f0', borderRadius: 12, padding: 12, minHeight: 90, textAlignVertical: 'top', marginBottom: 10 }}
+              multiline
+              placeholder="Clinical advice / care instructions for the patient *"
+              value={adviceText}
+              onChangeText={setAdviceText}
+            />
+            <TextInput
+              style={{ backgroundColor: '#f8fafc', borderWidth: 1, borderColor: '#e2e8f0', borderRadius: 12, padding: 12, minHeight: 60, textAlignVertical: 'top', marginBottom: 16 }}
+              multiline
+              placeholder="Additional notes (optional)"
+              value={notesText}
+              onChangeText={setNotesText}
+            />
+            <View style={{ flexDirection: 'row', gap: 10 }}>
+              <TouchableOpacity
+                style={{ flex: 1, backgroundColor: '#f1f5f9', paddingVertical: 14, borderRadius: 12, alignItems: 'center' }}
+                onPress={() => setAdviceModalConsult(null)}
+              >
+                <Text style={{ fontWeight: '700', color: '#475569' }}>Cancel</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={{ flex: 1, backgroundColor: '#0f766e', paddingVertical: 14, borderRadius: 12, alignItems: 'center' }}
+                onPress={handleCompleteTelehealth}
+              >
+                <Text style={{ fontWeight: '700', color: '#fff' }}>Send & Complete</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
 
       <SideMenu 
         visible={isSideMenuVisible} 
