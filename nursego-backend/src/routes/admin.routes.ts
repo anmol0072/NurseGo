@@ -8,6 +8,7 @@ import {
   verifyNurse,
   updateNurseStatus,
   updateUserByAdmin,
+  geocodeAddress,
   getAllBookings,
   getAllTelehealth,
 } from '../controllers/admin.controller';
@@ -23,6 +24,7 @@ router.get('/nurses/pending', adminAuthMiddleware, getPendingNurses);
 router.put('/nurses/:id/verify', adminAuthMiddleware, verifyNurse);
 router.put('/nurses/:id/status', adminAuthMiddleware, updateNurseStatus);
 router.patch('/users/:id', adminAuthMiddleware, updateUserByAdmin);
+router.get('/geocode', adminAuthMiddleware, geocodeAddress);
 router.get('/bookings', adminAuthMiddleware, getAllBookings);
 router.get('/telehealth', adminAuthMiddleware, getAllTelehealth);
 
