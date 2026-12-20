@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useRef } from 'react';
-import { View, Text, StyleSheet, Image, TouchableOpacity, Dimensions, Platform, Share, ActivityIndicator } from 'react-native';
+import { View, Text, StyleSheet, Image, TouchableOpacity, Dimensions, Platform, Share, ActivityIndicator, Linking } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -249,11 +249,23 @@ export default function TrackingScreen({ route, navigation }: any) {
 
           {!isPending && (
             <View style={styles.actionRow}>
-              <TouchableOpacity style={styles.iconButton}>
+              <TouchableOpacity
+                style={styles.iconButton}
+                onPress={() =>
+                  navigation.navigate('Chat', {
+                    bookingId: booking?.id || bookingId,
+                    nurseName: nurse?.name,
+                    nursePhone: nurse?.phone,
+                  })
+                }
+              >
                 <Ionicons name="chatbubble" size={24} color="#1d4ed8" />
               </TouchableOpacity>
               
-              <TouchableOpacity style={styles.iconButton}>
+              <TouchableOpacity
+                style={styles.iconButton}
+                onPress={() => Linking.openURL(`tel:${nurse?.phone || '+917814012460'}`)}
+              >
                 <Ionicons name="call" size={24} color="#1d4ed8" />
               </TouchableOpacity>
 

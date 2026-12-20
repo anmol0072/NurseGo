@@ -6,7 +6,11 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
 export default function RatingScreen({ route, navigation }: any) {
-  const { bookingId, nurseId } = route.params || {};
+  const { bookingId, nurseId, nurseName } = route.params || {};
+  const displayNurseName = nurseName || 'your nurse';
+  const initials = displayNurseName === 'your nurse'
+    ? 'RN'
+    : displayNurseName.split(' ').filter(Boolean).slice(0, 2).map((p: string) => p[0].toUpperCase()).join('');
   const insets = useSafeAreaInsets();
   const [rating, setRating] = useState(0);
   const [comment, setComment] = useState('');
@@ -44,10 +48,10 @@ export default function RatingScreen({ route, navigation }: any) {
     
     if (Platform.OS === 'web') {
       window.alert('Thank you for your feedback!');
-      navigation.navigate('PatientDashboard');
+      navigation.navigate('Patient');
     } else {
       Alert.alert('Success', 'Thank you for your feedback!', [
-        { text: 'OK', onPress: () => navigation.navigate('PatientDashboard') }
+        { text: 'OK', onPress: () => navigation.navigate('Patient') }
       ]);
     }
   };
@@ -63,7 +67,7 @@ export default function RatingScreen({ route, navigation }: any) {
 
           <View style={styles.avatarContainer}>
             <View style={styles.avatar}>
-              <Text style={styles.avatarText}>SA</Text>
+              <Text style={styles.avatarText}>{initials}</Text>
             </View>
             <View style={styles.badge}>
               <Ionicons name="checkmark-circle" size={16} color="#0f766e" />
@@ -71,7 +75,7 @@ export default function RatingScreen({ route, navigation }: any) {
           </View>
 
           <Text style={styles.title}>How was your experience?</Text>
-          <Text style={styles.subtitle}>Rate your nurse Sarah Adams</Text>
+          <Text style={styles.subtitle}>Rate {displayNurseName}</Text>
 
           {/* Star Rating */}
           <View style={styles.starsContainer}>
@@ -88,7 +92,7 @@ export default function RatingScreen({ route, navigation }: any) {
           </View>
 
           {/* Tip Section */}
-          <Text style={styles.sectionLabel}>Add a tip for Sarah</Text>
+          <Text style={styles.sectionLabel}>Add a tip for {nurseName ? displayNurseName.split(' ')[0] : 'your nurse'}</Text>
           <View style={styles.tipsRow}>
             {['₹50', '₹100', '₹200', 'Custom'].map((tip, idx) => (
               <TouchableOpacity key={idx} style={styles.tipChip}>

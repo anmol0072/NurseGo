@@ -53,6 +53,12 @@ export const initSocket = (server: HttpServer) => {
       });
     });
 
+    socket.on('booking_chat_message', (data: { bookingId: string; text: string; sender: string; time: string; id: string }) => {
+      if (data?.bookingId && data?.text) {
+        socket.to(`booking_${data.bookingId}`).emit('booking_chat_message', data);
+      }
+    });
+
     socket.on('disconnect', () => {
       console.log(`Socket disconnected: ${socket.id}`);
     });

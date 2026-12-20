@@ -705,8 +705,8 @@ export default function NurseDashboard({ navigation }: any) {
                 <Text style={styles.mapOverlayText}>Broadcasting...</Text>
               </View>
               <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-                <TouchableOpacity style={[styles.testBtnOverlay, { marginRight: 8 }]} onPress={triggerMockJob}>
-                  <Text style={styles.testBtnText}>Test Job</Text>
+                <TouchableOpacity style={[styles.testBtnOverlay, { marginRight: 8 }]} onPress={fetchJobs}>
+                  <Text style={styles.testBtnText}>Refresh Jobs</Text>
                 </TouchableOpacity>
                 <TouchableOpacity style={styles.fullScreenBtn} onPress={() => setIsMapFullScreen(true)}>
                   <Ionicons name="expand" size={20} color="#0f172a" />

@@ -1,41 +1,70 @@
-import React, { useState } from 'react';
-import { View, Text, TextInput, TouchableOpacity, ScrollView, StyleSheet, KeyboardAvoidingView, Platform, Alert } from 'react-native';
+import React, { useState, useEffect, useRef } from 'react';
+import { View, Text, TextInput, TouchableOpacity, ScrollView, StyleSheet, KeyboardAvoidingView, Platform, Alert, Linking } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import io from 'socket.io-client';
 
-export default function ChatScreen({ navigation }: any) {
+const BASE_URL = process.env.EXPO_PUBLIC_API_URL || 'https://nursenow.onrender.com';
+
+export default function ChatScreen({ route, navigation }: any) {
+  const { bookingId, nurseName, nursePhone } = route?.params || {};
+  const displayName = nurseName || 'Assigned Nurse';
+  const initials = displayName
+    .split(' ')
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((p: string) => p[0].toUpperCase())
+    .join('') || 'NG';
+
   const [message, setMessage] = useState('');
-  const [messages, setMessages] = useState([
-    { id: '1', text: 'Hello! I am on my way. I should be there in 15 mins.', sender: 'NURSE', time: '10:30 AM' },
-    { id: '2', text: 'Great, see you soon. Take the second left after the park.', sender: 'PATIENT', time: '10:32 AM' },
-  ]);
+  const [role, setRole] = useState<'PATIENT' | 'NURSE'>('PATIENT');
+  const [messages, setMessages] = useState<{ id: string; text: string; sender: string; time: string }[]>([]);
+  const socketRef = useRef<any>(null);
+
+  useEffect(() => {
+    AsyncStorage.getItem('user').then((uStr) => {
+      if (uStr) {
+        const u = JSON.parse(uStr);
+        if (u?.role === 'NURSE') setRole('NURSE');
+      }
+    });
+
+    if (!bookingId) return;
+    const sock = io(BASE_URL);
+    socketRef.current = sock;
+    sock.emit('join_booking_room', bookingId);
+    sock.on('booking_chat_message', (incoming: any) => {
+      setMessages((prev) => (prev.some((m) => m.id === incoming.id) ? prev : [...prev, incoming]));
+    });
+
+    return () => {
+      sock.disconnect();
+    };
+  }, [bookingId]);
 
   const handleSend = () => {
     if (!message.trim()) return;
     const newMsg = {
       id: Date.now().toString(),
-      text: message,
-      sender: 'PATIENT',
-      time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+      text: message.trim(),
+      sender: role,
+      time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
     };
-    setMessages([...messages, newMsg]);
+    setMessages((prev) => [...prev, newMsg]);
     setMessage('');
 
-    // Mock auto-reply
-    setTimeout(() => {
-      setMessages(prev => [...prev, {
-        id: (Date.now() + 1).toString(),
-        text: 'Noted! See you.',
-        sender: 'NURSE',
-        time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-      }]);
-    }, 2000);
+    if (bookingId && socketRef.current) {
+      socketRef.current.emit('booking_chat_message', { bookingId, ...newMsg });
+    }
   };
 
   const handleSOS = () => {
-    Alert.alert('🚨 EMERGENCY SOS', 'Connecting to 24/7 Support line via Masked Call...', [
+    const dialNumber = nursePhone || '+917814012460';
+    Alert.alert('Support / Call', `Call ${nursePhone ? displayName : 'NurseGo 24/7 Support'} (${dialNumber})?`, [
       { text: 'Cancel', style: 'cancel' },
-      { text: 'Call Now', style: 'destructive' }
+      { text: 'WhatsApp Support', onPress: () => Linking.openURL('https://wa.me/917814012460') },
+      { text: 'Call Now', onPress: () => Linking.openURL(`tel:${dialNumber}`) },
     ]);
   };
 
@@ -48,11 +77,11 @@ export default function ChatScreen({ navigation }: any) {
             <Ionicons name="arrow-back" size={24} color="#0f172a" />
           </TouchableOpacity>
           <View style={styles.avatar}>
-            <Text style={styles.avatarText}>S</Text>
+            <Text style={styles.avatarText}>{initials}</Text>
           </View>
           <View>
-            <Text style={styles.nurseName}>Sarah Jenkins</Text>
-            <Text style={styles.nurseStatus}>Nurse • Active Job</Text>
+            <Text style={styles.nurseName}>{displayName}</Text>
+            <Text style={styles.nurseStatus}>{bookingId ? 'Nurse • Active Booking' : 'NurseGo Live Chat'}</Text>
           </View>
         </View>
         <TouchableOpacity style={styles.sosBtn} onPress={handleSOS}>
@@ -67,14 +96,16 @@ export default function ChatScreen({ navigation }: any) {
       >
         <ScrollView style={styles.chatArea} contentContainerStyle={styles.chatContent}>
           <View style={styles.systemMessage}>
-            <Text style={styles.systemText}>Your call is masked to protect privacy.</Text>
+            <Text style={styles.systemText}>
+              {bookingId ? 'Live messages sync directly with your booking room.' : 'Send a message or tap Call for live NurseGo support.'}
+            </Text>
           </View>
 
           {messages.map((msg) => {
-            const isMe = msg.sender === 'PATIENT';
+            const isMe = msg.sender === role;
             return (
               <View key={msg.id} style={[styles.messageRow, isMe ? styles.messageRowMe : styles.messageRowThem]}>
-                {!isMe && <View style={styles.smallAvatar}><Text style={styles.smallAvatarText}>S</Text></View>}
+                {!isMe && <View style={styles.smallAvatar}><Text style={styles.smallAvatarText}>{initials[0]}</Text></View>}
                 <View style={[styles.bubble, isMe ? styles.bubbleMe : styles.bubbleThem]}>
                   <Text style={[styles.bubbleText, isMe ? styles.bubbleTextMe : styles.bubbleTextThem]}>{msg.text}</Text>
                   <Text style={[styles.timeText, isMe ? styles.timeTextMe : styles.timeTextThem]}>{msg.time}</Text>
