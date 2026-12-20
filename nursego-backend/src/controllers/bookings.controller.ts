@@ -327,7 +327,7 @@ export const updateNurseLocation = async (req: Request, res: Response): Promise<
   try {
     // @ts-ignore
     const nurseId = req.user?.userId;
-    const { lat, lng, latitude, longitude, offline } = req.body;
+    const { lat, lng, latitude, longitude, offline, address } = req.body;
 
     if (!nurseId) {
       res.status(401).json({ success: false, message: 'Unauthorized' });
@@ -349,17 +349,24 @@ export const updateNurseLocation = async (req: Request, res: Response): Promise<
       return;
     }
 
-    const nextLat = typeof lat === 'number' ? lat : latitude;
-    const nextLng = typeof lng === 'number' ? lng : longitude;
+    const rawLat = lat !== undefined ? lat : latitude;
+    const rawLng = lng !== undefined ? lng : longitude;
+    const nextLat = rawLat !== undefined && rawLat !== null && String(rawLat).trim() !== '' ? Number(rawLat) : NaN;
+    const nextLng = rawLng !== undefined && rawLng !== null && String(rawLng).trim() !== '' ? Number(rawLng) : NaN;
 
-    if (typeof nextLat !== 'number' || typeof nextLng !== 'number') {
+    if (!Number.isFinite(nextLat) || !Number.isFinite(nextLng)) {
       res.status(400).json({ success: false, message: 'Valid lat and lng are required' });
       return;
     }
 
+    const updateData: Record<string, any> = { currentLat: nextLat, currentLng: nextLng };
+    if (typeof address === 'string' && address.trim()) {
+      updateData.address = address.trim();
+    }
+
     const updatedUser = await prisma.user.update({
       where: { id: nurseId },
-      data: { currentLat: nextLat, currentLng: nextLng }
+      data: updateData
     });
 
     if (updatedUser.isVerified && !updatedUser.isBlacklisted) {

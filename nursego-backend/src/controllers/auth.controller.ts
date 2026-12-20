@@ -17,7 +17,7 @@ const getTwilioClient = () => {
 
 export const register = async (req: Request, res: Response): Promise<void> => {
   try {
-    const { name, email, phone, role, password } = req.body;
+    const { name, email, phone, role, password, age, gender, address, currentLat, currentLng } = req.body;
 
     if (!password) {
       res.status(400).json({ success: false, message: 'Password is required' });
@@ -47,6 +47,10 @@ export const register = async (req: Request, res: Response): Promise<void> => {
     const hashedPassword = await bcrypt.hash(password, 10);
     const generatedUhid = `NN-${Math.random().toString(36).substring(2, 8).toUpperCase()}`;
 
+    const parsedAge = age !== undefined && age !== null && String(age).trim() !== '' && Number.isFinite(Number(age)) ? Number(age) : null;
+    const parsedLat = currentLat !== undefined && currentLat !== null && String(currentLat).trim() !== '' && Number.isFinite(Number(currentLat)) ? Number(currentLat) : null;
+    const parsedLng = currentLng !== undefined && currentLng !== null && String(currentLng).trim() !== '' && Number.isFinite(Number(currentLng)) ? Number(currentLng) : null;
+
     // Create user
     const newUser = await prisma.user.create({
       data: {
@@ -56,6 +60,11 @@ export const register = async (req: Request, res: Response): Promise<void> => {
         role: role || 'PATIENT',
         password: hashedPassword,
         uhid: generatedUhid,
+        age: parsedAge,
+        gender: gender?.trim() || null,
+        address: address?.trim() || null,
+        currentLat: parsedLat,
+        currentLng: parsedLng,
       }
     });
 
@@ -197,14 +206,14 @@ export const updateMe = async (req: Request, res: Response): Promise<void> => {
       return;
     }
 
-    const { name, phone, age, gender, address, bloodType, allergies, weight, abhaId, skills, experience, incRegistrationNumber } = req.body;
+    const { name, phone, age, gender, address, bloodType, allergies, weight, abhaId, skills, experience, incRegistrationNumber, currentLat, currentLng } = req.body;
 
     const data: Record<string, any> = {};
     if (name !== undefined) data.name = String(name).trim();
     if (phone !== undefined) data.phone = String(phone).trim() || null;
     if (age !== undefined) data.age = age ? Number(age) : null;
     if (gender !== undefined) data.gender = gender || null;
-    if (address !== undefined) data.address = address || null;
+    if (address !== undefined) data.address = String(address).trim() || null;
     if (bloodType !== undefined) data.bloodType = bloodType || null;
     if (allergies !== undefined) data.allergies = allergies || null;
     if (weight !== undefined) data.weight = weight || null;
@@ -212,6 +221,12 @@ export const updateMe = async (req: Request, res: Response): Promise<void> => {
     if (skills !== undefined) data.skills = skills || null;
     if (experience !== undefined) data.experience = experience ? Number(experience) : null;
     if (incRegistrationNumber !== undefined) data.incRegistrationNumber = incRegistrationNumber?.trim() || null;
+    if (currentLat !== undefined) {
+      data.currentLat = currentLat === null || currentLat === '' ? null : Number(currentLat);
+    }
+    if (currentLng !== undefined) {
+      data.currentLng = currentLng === null || currentLng === '' ? null : Number(currentLng);
+    }
 
     const existing = await prisma.user.findUnique({ where: { id: userId }, select: { uhid: true } });
     if (existing && !existing.uhid) {
@@ -222,6 +237,25 @@ export const updateMe = async (req: Request, res: Response): Promise<void> => {
       where: { id: userId },
       data,
     });
+
+    if (user.role === 'NURSE' && (currentLat !== undefined || currentLng !== undefined)) {
+      try {
+        const io = require('../socket').getIO();
+        if (user.isVerified && !user.isBlacklisted && typeof user.currentLat === 'number' && typeof user.currentLng === 'number') {
+          io.to('global_patients').emit('nearby_nurse_update', {
+            nurseId: user.id,
+            name: user.name || 'Certified Nurse',
+            skills: user.skills || 'Registered Nurse',
+            experience: user.experience || 1,
+            rating: user.rating || 4.8,
+            latitude: user.currentLat,
+            longitude: user.currentLng,
+          });
+        } else {
+          io.to('global_patients').emit('nearby_nurse_offline', { nurseId: user.id });
+        }
+      } catch {}
+    }
 
     res.json({ success: true, user });
   } catch (error: any) {

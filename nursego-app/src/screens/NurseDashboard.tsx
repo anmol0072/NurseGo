@@ -35,6 +35,12 @@ export default function NurseDashboard({ navigation }: any) {
   const [user, setUser] = useState<any>(null);
   const userRef = useRef<any>(null);
   const lastLocationPostRef = useRef<number>(0);
+  const addressSyncedRef = useRef<boolean>(false);
+  const promptShownRef = useRef<boolean>(false);
+
+  const [locationPromptVisible, setLocationPromptVisible] = useState(false);
+  const [serviceAddress, setServiceAddress] = useState('');
+  const [savingLocation, setSavingLocation] = useState(false);
 
   const [earnings, setEarnings] = useState(0);
   const [completedCount, setCompletedCount] = useState(0);
@@ -76,13 +82,174 @@ export default function NurseDashboard({ navigation }: any) {
     }, [])
   );
 
+  const formatReverseAddress = (g?: Location.LocationGeocodedAddress | null) => {
+    if (!g) return '';
+    return [g.name, g.street, g.district || g.subregion, g.city, g.region, g.postalCode]
+      .filter((p): p is string => Boolean(p && p.trim()))
+      .filter((p, idx, arr) => arr.indexOf(p) === idx)
+      .join(', ');
+  };
+
+  const getStoredAuth = async () => {
+    const uStr = await AsyncStorage.getItem('user');
+    const parsed = uStr ? JSON.parse(uStr) : null;
+    const token = parsed?.token || (await AsyncStorage.getItem('token'));
+    return { user: parsed, token };
+  };
+
+  const persistLocalUser = async (patch: Record<string, any>) => {
+    const { user: stored } = await getStoredAuth();
+    const merged = { ...(stored || userRef.current || {}), ...patch };
+    setUser(merged);
+    userRef.current = merged;
+    await AsyncStorage.setItem('user', JSON.stringify(merged));
+    return merged;
+  };
+
+  const captureAndSaveLocation = async ({
+    goOnline = false,
+    addressOverride,
+    closeModal = true,
+  }: {
+    goOnline?: boolean;
+    addressOverride?: string;
+    closeModal?: boolean;
+  }) => {
+    setSavingLocation(true);
+    try {
+      const { status } = await Location.requestForegroundPermissionsAsync();
+      if (status !== 'granted') {
+        Alert.alert(
+          'Location Permission Required',
+          'Please allow location access so NurseGo can show you on the live patient map and save your service area.',
+          [
+            { text: 'Cancel', style: 'cancel' },
+            { text: 'Open Settings', onPress: () => Linking.openSettings() },
+          ]
+        );
+        return false;
+      }
+
+      let coords = nurseCoords;
+      try {
+        const current = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
+        coords = { latitude: current.coords.latitude, longitude: current.coords.longitude };
+      } catch {
+        const lastKnown = await Location.getLastKnownPositionAsync({});
+        if (lastKnown?.coords) {
+          coords = { latitude: lastKnown.coords.latitude, longitude: lastKnown.coords.longitude };
+        }
+      }
+
+      if (!coords) {
+        Alert.alert('GPS Unavailable', 'Turn on device GPS/Location services and try again.');
+        return false;
+      }
+
+      let resolvedAddress = (addressOverride ?? serviceAddress).trim();
+      if (!resolvedAddress) {
+        try {
+          const geos = await Location.reverseGeocodeAsync(coords);
+          resolvedAddress = formatReverseAddress(geos?.[0]);
+        } catch {}
+      }
+      if (resolvedAddress) {
+        setServiceAddress(resolvedAddress);
+        addressSyncedRef.current = true;
+      }
+
+      const { token } = await getStoredAuth();
+      if (token) {
+        if (goOnline) {
+          await fetch(`${BASE_URL}/api/bookings/location`, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${token}`,
+            },
+            body: JSON.stringify({
+              lat: coords.latitude,
+              lng: coords.longitude,
+              ...(resolvedAddress ? { address: resolvedAddress } : {}),
+            }),
+          });
+        }
+
+        await fetch(`${BASE_URL}/api/auth/me`, {
+          method: 'PATCH',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({
+            ...(resolvedAddress ? { address: resolvedAddress } : {}),
+            currentLat: coords.latitude,
+            currentLng: coords.longitude,
+          }),
+        });
+      }
+
+      setNurseCoords(coords);
+      setLocationSet(true);
+      if (goOnline) {
+        setIsOnline(true);
+      }
+      await persistLocalUser({
+        ...(resolvedAddress ? { address: resolvedAddress } : {}),
+        currentLat: coords.latitude,
+        currentLng: coords.longitude,
+      });
+
+      if (closeModal) {
+        setLocationPromptVisible(false);
+      }
+      return true;
+    } catch {
+      Alert.alert('Location Error', 'Could not save your GPS location. Please try again.');
+      return false;
+    } finally {
+      setSavingLocation(false);
+    }
+  };
+
   useEffect(() => {
     const loadUser = async () => {
-      const u = await AsyncStorage.getItem('user');
-      if (u) {
-        const parsed = JSON.parse(u);
+      const { user: parsed, token } = await getStoredAuth();
+      if (parsed) {
         setUser(parsed);
         userRef.current = parsed;
+        if (parsed.address) setServiceAddress(parsed.address);
+      }
+
+      if (token) {
+        try {
+          const meRes = await fetch(`${BASE_URL}/api/auth/me`, {
+            headers: { Authorization: `Bearer ${token}` },
+          });
+          const meData = await meRes.json();
+          if (meData.success && meData.user) {
+            const fresh = await persistLocalUser(meData.user);
+            if (fresh.address) setServiceAddress(fresh.address);
+            if (typeof fresh.currentLat === 'number' && typeof fresh.currentLng === 'number') {
+              setNurseCoords({ latitude: fresh.currentLat, longitude: fresh.currentLng });
+            }
+
+            const missingLocation =
+              typeof fresh.currentLat !== 'number' ||
+              typeof fresh.currentLng !== 'number' ||
+              !fresh.address;
+
+            if (missingLocation && !promptShownRef.current) {
+              promptShownRef.current = true;
+              const perm = await Location.getForegroundPermissionsAsync();
+              if (perm.status === 'granted') {
+                await captureAndSaveLocation({ goOnline: false, addressOverride: fresh.address || '', closeModal: false });
+              } else {
+                setLocationPromptVisible(true);
+              }
+            }
+          }
+        } catch {}
       }
     };
     loadUser();
@@ -156,6 +323,19 @@ export default function NurseDashboard({ navigation }: any) {
           lastLocationPostRef.current = now;
           try {
             const token = u?.token || (await AsyncStorage.getItem('token'));
+            let resolvedAddress: string | undefined;
+            if (!u?.address && !addressSyncedRef.current) {
+              addressSyncedRef.current = true;
+              try {
+                const geos = await Location.reverseGeocodeAsync({ latitude, longitude });
+                const formatted = formatReverseAddress(geos?.[0]);
+                if (formatted) {
+                  resolvedAddress = formatted;
+                  setServiceAddress(formatted);
+                  await persistLocalUser({ address: formatted, currentLat: latitude, currentLng: longitude });
+                }
+              } catch {}
+            }
             if (token) {
               await fetch(`${BASE_URL}/api/bookings/location`, {
                 method: 'POST',
@@ -163,7 +343,11 @@ export default function NurseDashboard({ navigation }: any) {
                   'Content-Type': 'application/json',
                   Authorization: `Bearer ${token}`,
                 },
-                body: JSON.stringify({ lat: latitude, lng: longitude }),
+                body: JSON.stringify({
+                  lat: latitude,
+                  lng: longitude,
+                  ...(resolvedAddress ? { address: resolvedAddress } : {}),
+                }),
               });
             }
           } catch (err) {
@@ -220,8 +404,14 @@ export default function NurseDashboard({ navigation }: any) {
 
   const handleToggleOnline = async () => {
     const nextOnline = !isOnline;
-    setIsOnline(nextOnline);
-    if (!nextOnline && !activeJob) {
+    if (nextOnline) {
+      await captureAndSaveLocation({ goOnline: true });
+      return;
+    }
+
+    setIsOnline(false);
+    setLocationSet(false);
+    if (!activeJob) {
       try {
         const u = userRef.current;
         const token = u?.token || (await AsyncStorage.getItem('token'));
@@ -419,9 +609,18 @@ export default function NurseDashboard({ navigation }: any) {
       <ScrollView style={[styles.scrollView, { marginTop: 60 }]} contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
         
         <View style={styles.headerRow}>
-          <View>
+          <View style={{ flex: 1, paddingRight: 12 }}>
             <Text style={styles.greeting}>Hi, {user?.name ? user.name.split(' ')[0] : 'Nurse'} 👋</Text>
             <Text style={styles.subGreeting}>Ready to save lives today?</Text>
+            <TouchableOpacity
+              onPress={() => setLocationPromptVisible(true)}
+              style={{ flexDirection: 'row', alignItems: 'center', marginTop: 6 }}
+            >
+              <Ionicons name="location" size={14} color="#0f766e" style={{ marginRight: 4 }} />
+              <Text style={{ fontSize: 12, color: '#0f766e', fontWeight: '700', flexShrink: 1 }} numberOfLines={1}>
+                {user?.address || serviceAddress || 'Tap to set your service address & GPS'}
+              </Text>
+            </TouchableOpacity>
           </View>
           <View style={styles.statusToggle}>
             <Text style={[styles.statusText, isOnline ? styles.textOnline : styles.textOffline]}>
@@ -436,6 +635,14 @@ export default function NurseDashboard({ navigation }: any) {
             />
           </View>
         </View>
+
+        {user && user.isVerified === false && (
+          <View style={{ backgroundColor: '#fef3c7', borderColor: '#fcd34d', borderWidth: 1, borderRadius: 14, padding: 12, marginBottom: 18 }}>
+            <Text style={{ color: '#92400e', fontSize: 12, fontWeight: '700' }}>
+              Account Verification Pending: Your GPS and address are saved for admin approval so you appear on the live patient map.
+            </Text>
+          </View>
+        )}
 
         <View style={styles.statsRow}>
           <View style={styles.statBox}>
@@ -483,8 +690,12 @@ export default function NurseDashboard({ navigation }: any) {
               <Text style={styles.mapIcon}>📍</Text>
               <Text style={styles.mapText}>Location Not Set</Text>
               <Text style={styles.mapSubText}>Go online to broadcast your live location to patients</Text>
-              <TouchableOpacity style={[styles.testBtn, { backgroundColor: '#0f766e' }]} onPress={() => { setIsOnline(true); setLocationSet(true); }}>
-                <Text style={styles.testBtnText}>Go Online & Share GPS</Text>
+              <TouchableOpacity
+                style={[styles.testBtn, { backgroundColor: '#0f766e' }]}
+                onPress={() => captureAndSaveLocation({ goOnline: true })}
+                disabled={savingLocation}
+              >
+                <Text style={styles.testBtnText}>{savingLocation ? 'Getting GPS...' : 'Go Online & Share GPS'}</Text>
               </TouchableOpacity>
             </>
           )}
@@ -636,6 +847,60 @@ export default function NurseDashboard({ navigation }: any) {
         </View>
 
       </ScrollView>
+
+      <Modal visible={locationPromptVisible} transparent animationType="fade" onRequestClose={() => setLocationPromptVisible(false)}>
+        <View style={{ flex: 1, backgroundColor: 'rgba(15,23,42,0.65)', justifyContent: 'center', padding: 20 }}>
+          <View style={{ backgroundColor: '#fff', borderRadius: 24, padding: 22 }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 10 }}>
+              <View style={{ width: 40, height: 40, borderRadius: 20, backgroundColor: '#ccfbf1', alignItems: 'center', justifyContent: 'center', marginRight: 12 }}>
+                <Ionicons name="location" size={22} color="#0f766e" />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={{ fontSize: 18, fontWeight: '800', color: '#0f172a' }}>Share Location for Live Map</Text>
+                <Text style={{ fontSize: 12, color: '#64748b' }}>Required so patients &amp; admins can see your area</Text>
+              </View>
+            </View>
+
+            <Text style={{ fontSize: 13, fontWeight: '700', color: '#334155', marginTop: 8, marginBottom: 6 }}>
+              Your Service Address / Area
+            </Text>
+            <TextInput
+              style={{ backgroundColor: '#f8fafc', borderWidth: 1, borderColor: '#cbd5e1', borderRadius: 12, padding: 12, color: '#0f172a', marginBottom: 14 }}
+              placeholder="e.g. Sector 17 Chandigarh or Kharar, Mohali"
+              placeholderTextColor="#94a3b8"
+              value={serviceAddress}
+              onChangeText={setServiceAddress}
+            />
+
+            <TouchableOpacity
+              style={{ backgroundColor: '#0f766e', paddingVertical: 14, borderRadius: 14, alignItems: 'center', marginBottom: 10 }}
+              onPress={() => captureAndSaveLocation({ goOnline: true, addressOverride: serviceAddress })}
+              disabled={savingLocation}
+            >
+              <Text style={{ color: '#fff', fontWeight: '800', fontSize: 15 }}>
+                {savingLocation ? 'Saving Location...' : 'Allow GPS & Go Live on Map'}
+              </Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              style={{ backgroundColor: '#f1f5f9', paddingVertical: 13, borderRadius: 14, alignItems: 'center', marginBottom: 8 }}
+              onPress={() => captureAndSaveLocation({ goOnline: false, addressOverride: serviceAddress })}
+              disabled={savingLocation}
+            >
+              <Text style={{ color: '#0f172a', fontWeight: '700', fontSize: 14 }}>
+                Save GPS &amp; Address (Stay Offline)
+              </Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              style={{ paddingVertical: 8, alignItems: 'center' }}
+              onPress={() => setLocationPromptVisible(false)}
+            >
+              <Text style={{ color: '#64748b', fontWeight: '600', fontSize: 13 }}>Not Now</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      </Modal>
 
       <Modal visible={Boolean(adviceModalConsult)} transparent animationType="fade" onRequestClose={() => setAdviceModalConsult(null)}>
         <View style={{ flex: 1, backgroundColor: 'rgba(15,23,42,0.65)', justifyContent: 'center', padding: 20 }}>

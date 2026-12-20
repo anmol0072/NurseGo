@@ -1,7 +1,9 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { View, Text, TextInput, TouchableOpacity, ScrollView, Alert, KeyboardAvoidingView, Platform, StyleSheet, Dimensions } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import * as Location from 'expo-location';
+import { Ionicons } from '@expo/vector-icons';
 
 const BASE_URL = process.env.EXPO_PUBLIC_API_URL || 'https://nursenow.onrender.com';
 const API_URL = `${BASE_URL}/api/auth`;
@@ -20,6 +22,54 @@ export default function RegistrationScreen({ route, navigation }: any) {
     email: isEmail ? identifier : '',
     password: '',
   });
+  const [coords, setCoords] = useState<{ latitude: number; longitude: number } | null>(null);
+  const [locLoading, setLocLoading] = useState(false);
+
+  const detectLocation = async (silentOnDeny = false) => {
+    setLocLoading(true);
+    try {
+      const { status } = await Location.requestForegroundPermissionsAsync();
+      if (status !== 'granted') {
+        if (!silentOnDeny) {
+          showAlert('Permission Needed', 'Please allow location permission so nearby patients can see your area on the live map.');
+        }
+        return;
+      }
+      const pos = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
+      const { latitude, longitude } = pos.coords;
+      setCoords({ latitude, longitude });
+
+      try {
+        const geos = await Location.reverseGeocodeAsync({ latitude, longitude });
+        const g = geos?.[0];
+        if (g) {
+          const parts = [g.name, g.street, g.district || g.subregion, g.city, g.region, g.postalCode]
+            .filter((p): p is string => Boolean(p && p.trim()))
+            .filter((p, idx, arr) => arr.indexOf(p) === idx);
+          if (parts.length > 0) {
+            setFormData((prev) => ({
+              ...prev,
+              address: prev.address.trim() ? prev.address : parts.join(', '),
+            }));
+          }
+        }
+      } catch {
+        // Fallback silently if reverse geocoding is unavailable
+      }
+    } catch {
+      if (!silentOnDeny) {
+        showAlert('Location Error', 'Could not fetch GPS right now. You can enter your address manually.');
+      }
+    } finally {
+      setLocLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    if (role === 'NURSE') {
+      detectLocation(true);
+    }
+  }, [role]);
 
   const showAlert = (title: string, message: string) => {
     if (Platform.OS === 'web') {
@@ -47,7 +97,12 @@ export default function RegistrationScreen({ route, navigation }: any) {
       const res = await fetch(`${API_URL}/register`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ...formData, role })
+        body: JSON.stringify({
+          ...formData,
+          role,
+          currentLat: coords?.latitude ?? null,
+          currentLng: coords?.longitude ?? null,
+        })
       });
       
       const data = await res.json();
@@ -204,7 +259,19 @@ export default function RegistrationScreen({ route, navigation }: any) {
             </View>
 
             <View style={styles.inputGroup}>
-              <Text style={styles.inputLabel}>Full Address</Text>
+              <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+                <Text style={[styles.inputLabel, { marginBottom: 0 }]}>Full Address</Text>
+                <TouchableOpacity
+                  onPress={() => detectLocation(false)}
+                  disabled={locLoading}
+                  style={{ flexDirection: 'row', alignItems: 'center', backgroundColor: coords ? '#dcfce7' : '#dbeafe', paddingHorizontal: 10, paddingVertical: 6, borderRadius: 8 }}
+                >
+                  <Ionicons name={coords ? 'checkmark-circle' : 'locate'} size={14} color={coords ? '#15803d' : '#1d4ed8'} style={{ marginRight: 4 }} />
+                  <Text style={{ fontSize: 12, fontWeight: '700', color: coords ? '#15803d' : '#1d4ed8' }}>
+                    {locLoading ? 'Detecting GPS...' : coords ? 'GPS Captured' : 'Detect GPS'}
+                  </Text>
+                </TouchableOpacity>
+              </View>
               <TextInput
                 style={[styles.input, styles.textArea]}
                 placeholder="House No, Street, City"
