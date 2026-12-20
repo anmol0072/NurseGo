@@ -96,7 +96,7 @@ export default function PaymentScreen({ route, navigation }: any) {
         return;
       }
 
-      const rzpKey = process.env.EXPO_PUBLIC_RAZORPAY_KEY_ID || 'rzp_test_Sz6YLxjYCLroG8';
+      const rzpKey = orderData.keyId || process.env.EXPO_PUBLIC_RAZORPAY_KEY_ID || 'rzp_test_Sz6YLxjYCLroG8';
 
       if (Platform.OS === 'web') {
         const launchWeb = () => {

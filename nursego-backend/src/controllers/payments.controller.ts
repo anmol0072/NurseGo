@@ -5,10 +5,21 @@ import { PrismaClient } from '@prisma/client';
 
 const prisma = new PrismaClient();
 
+const DEFAULT_TEST_KEY_ID = 'rzp_test_Sz6YLxjYCLroG8';
+const DEFAULT_TEST_KEY_SECRET = '9FWAwfTmUQzK6pA0duywNKKa';
+
 const getRazorpayClient = () => {
-  const keyId = process.env.RAZORPAY_KEY_ID || 'rzp_test_Sz6YLxjYCLroG8';
-  const keySecret = process.env.RAZORPAY_KEY_SECRET || '9FWAwfTmUQzK6pA0duywNKKa';
-  return { client: new Razorpay({ key_id: keyId, key_secret: keySecret }), keySecret };
+  const envId = (process.env.RAZORPAY_KEY_ID || '').trim();
+  const envSecret = (process.env.RAZORPAY_KEY_SECRET || '').trim();
+  const hasValidEnvPair =
+    Boolean(envId) &&
+    Boolean(envSecret) &&
+    !envId.includes('xxxx') &&
+    !envSecret.includes('xxxx');
+
+  const keyId = hasValidEnvPair ? envId : DEFAULT_TEST_KEY_ID;
+  const keySecret = hasValidEnvPair ? envSecret : DEFAULT_TEST_KEY_SECRET;
+  return { client: new Razorpay({ key_id: keyId, key_secret: keySecret }), keyId, keySecret };
 };
 
 const verifyRazorpaySignature = (orderId: string, paymentId: string, signature: string, keySecret: string): boolean => {
@@ -32,12 +43,13 @@ export const createOrder = async (req: Request, res: Response) => {
     };
 
     try {
-      const { client } = getRazorpayClient();
+      const { client, keyId } = getRazorpayClient();
       const order = await client.orders.create(options);
-      res.json(order);
-    } catch (razorpayError) {
+      res.json({ ...order, keyId });
+    } catch (razorpayError: any) {
       console.error('Razorpay API Error:', razorpayError);
-      res.status(500).json({ error: 'Razorpay API rejected the request. Please check your API keys.' });
+      const reason = razorpayError?.error?.description || razorpayError?.message || 'Please check your API keys.';
+      res.status(500).json({ error: `Razorpay rejected the request: ${reason}` });
     }
   } catch (error) {
     console.error('Payment Error:', error);
