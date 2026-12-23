@@ -157,9 +157,9 @@ async function callGeminiWithModel(apiKey: string, model: string, systemPrompt: 
         body: JSON.stringify({
           system_instruction: { parts: [{ text: systemPrompt }] },
           contents,
-          generationConfig: { temperature: 0.45, maxOutputTokens: 380 },
+          generationConfig: { temperature: 0.45, maxOutputTokens: 1024 },
         }),
-        signal: AbortSignal.timeout(10000),
+        signal: AbortSignal.timeout(15000),
       }
     );
     const parsed: any = await response.json();
@@ -201,7 +201,7 @@ async function callGeminiIfConfigured(message: string, history: ChatMessage[]): 
     contents.push({ role: 'user', parts: [{ text: message }] });
   }
 
-  for (const model of ['gemini-2.5-flash', 'gemini-2.0-flash']) {
+  for (const model of ['gemini-3.5-flash-lite', 'gemini-3.8-flash', 'gemini-3.5-flash', 'gemini-flash-latest']) {
     const res = await callGeminiWithModel(apiKey, model, systemPrompt, contents);
     if (res.text) {
       return { text: res.text, modelUsed: model };
