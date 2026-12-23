@@ -179,3 +179,21 @@ export const subscribeCarePlus = async (req: Request, res: Response) => {
     res.status(400).json({ success: false, message: error?.message || 'Failed to activate Care+' });
   }
 };
+
+export const getPaymentStatus = async (_req: Request, res: Response) => {
+  const envId = (process.env.RAZORPAY_KEY_ID || '').trim();
+  const envSecret = (process.env.RAZORPAY_KEY_SECRET || '').trim();
+  const hasEnvPair =
+    Boolean(envId) &&
+    Boolean(envSecret) &&
+    !envId.includes('xxxx') &&
+    !envSecret.includes('xxxx');
+
+  const { keyId } = getRazorpayClient();
+  res.json({
+    success: true,
+    usingEnvKeys: hasEnvPair,
+    keyPrefix: keyId.slice(0, 14),
+    mode: keyId.startsWith('rzp_live_') ? 'live' : 'test',
+  });
+};

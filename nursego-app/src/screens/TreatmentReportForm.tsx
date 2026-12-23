@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { View, Text, StyleSheet, TextInput, TouchableOpacity, ScrollView, Alert, ActivityIndicator, Image } from 'react-native';
+import { View, Text, StyleSheet, TextInput, TouchableOpacity, ScrollView, Alert, ActivityIndicator, Image, Platform } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -44,6 +44,29 @@ export default function TreatmentReportForm({ route, navigation }: any) {
       const token = user?.token;
 
       const BASE_URL = process.env.EXPO_PUBLIC_API_URL || 'https://nursenow.onrender.com';
+
+      const uploadImage = async (uri: string | null, label: string): Promise<string | null> => {
+        if (!uri) return null;
+        if (uri.startsWith('http://') || uri.startsWith('https://')) return uri;
+        try {
+          const fd = new FormData();
+          fd.append('prescription', {
+            uri: Platform.OS === 'ios' ? uri.replace('file://', '') : uri,
+            type: 'image/jpeg',
+            name: `${label}_${Date.now()}.jpg`,
+          } as any);
+          const upRes = await fetch(`${BASE_URL}/api/upload`, { method: 'POST', body: fd });
+          const upData = await upRes.json();
+          return upData.success && upData.url ? upData.url : null;
+        } catch {
+          return null;
+        }
+      };
+
+      const [uploadedBefore, uploadedAfter] = await Promise.all([
+        uploadImage(beforeImage, 'wound_before'),
+        uploadImage(afterImage, 'wound_after'),
+      ]);
       
       const res = await fetch(`${BASE_URL}/api/bookings/${bookingId}/report`, {
         method: 'POST',
@@ -58,15 +81,15 @@ export default function TreatmentReportForm({ route, navigation }: any) {
           procedureDone,
           medicinesGiven,
           notes,
-          woundImageUrls: JSON.stringify({ before: beforeImage, after: afterImage }),
-          patientSignatureUrl: 'verified_digitally' // Placeholder
+          woundImageUrls: JSON.stringify({ before: uploadedBefore, after: uploadedAfter }),
+          patientSignatureUrl: user?.name ? `Verified by ${user.name}` : 'verified_digitally'
         })
       });
 
       const data = await res.json();
       if (data.success) {
         Alert.alert('Success', 'Digital Treatment Report generated and saved!');
-        navigation.navigate('NurseDashboard');
+        navigation.navigate('Nurse');
       } else {
         Alert.alert('Error', data.message || 'Failed to submit report');
       }
