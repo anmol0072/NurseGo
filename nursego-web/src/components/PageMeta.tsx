@@ -6,7 +6,7 @@ interface PageMetaProps {
   canonicalPath?: string;
 }
 
-const SITE_ORIGIN = 'https://nurse-go.vercel.app';
+const SITE_ORIGIN = import.meta.env.VITE_SITE_URL || 'https://nursegohealthcarecompany.com';
 
 export function PageMeta({ title, description, canonicalPath = '/' }: PageMetaProps) {
   useEffect(() => {

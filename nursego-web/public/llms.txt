@@ -19,12 +19,12 @@ NurseGo is a technology-enabled home healthcare platform serving Chandigarh, Pan
 4. Receive licensed medical care in the comfort of your home.
 
 ## Contact & Links
-- Website: https://nurse-go.vercel.app
+- Website: https://nursegohealthcarecompany.com
 - Android App: https://play.google.com/store/apps/details?id=com.nursego.official
 - WhatsApp / Phone: +91 7814012460 (https://wa.me/917814012460)
 - Email: nursegohealthcarecompany@gmail.com
-- Terms & Conditions: https://nurse-go.vercel.app/terms
-- Privacy Policy: https://nurse-go.vercel.app/privacy-policy
+- Terms & Conditions: https://nursegohealthcarecompany.com/terms
+- Privacy Policy: https://nursegohealthcarecompany.com/privacy-policy
 
 ## Important Medical Notice
 NurseGo is not an emergency medical service or ambulance operator. For life-threatening emergencies, contact local emergency services or visit the nearest hospital immediately.
