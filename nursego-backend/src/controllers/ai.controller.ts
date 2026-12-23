@@ -1,5 +1,4 @@
 import { Request, Response } from 'express';
-import https from 'https';
 
 interface ChatMessage {
   sender: string;
@@ -91,11 +90,25 @@ const TRIAGE_RULES: TriageRule[] = [
     recommendedService: { name: 'Telehealth Consult', screen: 'VideoConsult' },
   },
   {
-    keywords: ['bp', 'blood pressure', 'hypertension', 'dizzy', 'dizziness', 'headache', 'migraine'],
+    keywords: ['bp', 'blood pressure', 'hypertension', 'dizzy', 'dizziness', 'headache', 'headcahe', 'head ache', 'migraine', 'migrane', 'migran', 'vertigo'],
     urgency: 'consult',
     reply:
-      'For blood pressure concerns, headaches, or dizziness:\n• Sit or lie down calmly for 5–10 minutes and check your BP reading.\n• Avoid sudden standing and stay hydrated.\n• If BP is ≥180/120 with chest pain, blurred vision, or numbness, go to an emergency room immediately. Otherwise, share your BP reading or upload your chart in Telehealth.',
+      'For headaches, migraines, or dizziness:\n• Rest in a quiet, dimly lit room, drink water, and avoid bright screens.\n• Sit calmly for 5–10 minutes and check your BP reading if available.\n• Seek urgent care right away if the headache is sudden and severe, or comes with blurred vision, high BP (≥180/120), vomiting, or numbness.\n\nIf it continues, book a Telehealth Consult so a verified nurse can review your vitals or doctor prescription.',
     recommendedService: { name: 'Telehealth Consult', screen: 'VideoConsult' },
+  },
+  {
+    keywords: ['stomach', 'abdomen', 'acidity', 'gas', 'gastric', 'bloating', 'indigestion', 'constipation', 'cramp'],
+    urgency: 'consult',
+    reply:
+      'For stomach pain, acidity, or discomfort:\n• Sip lukewarm water, eat light bland food (khichdi/curd/banana), and avoid spicy or oily meals.\n• Seek immediate medical attention if pain is severe on the lower-right side, comes with high fever, persistent vomiting, or blood.\n\nYou can also book a Telehealth Consult for nurse guidance.',
+    recommendedService: { name: 'Telehealth Consult', screen: 'VideoConsult' },
+  },
+  {
+    keywords: ['feeling sick', 'am sick', 'unwell', 'not feeling well', 'weak', 'weakness', 'tired', 'fatigue', 'dizzy'],
+    urgency: 'consult',
+    reply:
+      'When you feel generally unwell or weak:\n• Check your temperature and blood pressure if you have a thermometer or BP monitor, and sip ORS/water to stay hydrated.\n• Tell me which bothers you most right now — fever, body ache, headache, stomach upset, or breathing issue — so I can narrow down next steps.',
+    recommendedService: { name: 'Blood Sample Collection', screen: 'PatientDashboard' },
   },
   {
     keywords: ['sugar', 'diabetes', 'glucose', 'insulin', 'hba1c'],
@@ -134,56 +147,77 @@ const TRIAGE_RULES: TriageRule[] = [
   },
 ];
 
-async function callGeminiIfConfigured(message: string, history: ChatMessage[]): Promise<string | null> {
-  const apiKey = process.env.GEMINI_API_KEY;
-  if (!apiKey) return null;
-
-  const systemPrompt =
-    'You are NurseGo AI, a careful, helpful clinical triage and home-healthcare assistant for NurseGo Healthcare Company in India (Chandigarh/Mohali/Kharar Tricity). ' +
-    'Give clear, practical, empathetic guidance tailored to the user’s exact message. Never diagnose definitively; always warn for emergency red flags (call 108/112 or visit ER). ' +
-    'When relevant, recommend matching NurseGo services (IM Injection, IV Injection, Wound Dressing, Catheterization, Blood Sample Collection, ECG Test at Home, Elderly Care (12h), Physiotherapy Session, or Telehealth Consult). Keep responses concise (3–6 short lines).';
-
-  const contents = [
-    ...history.slice(-6).map((m) => ({
-      role: m.sender === 'USER' || m.sender === 'user' ? 'user' : 'model',
-      parts: [{ text: m.text }],
-    })),
-    { role: 'user', parts: [{ text: message }] },
-  ];
-
-  const body = JSON.stringify({
-    system_instruction: { parts: [{ text: systemPrompt }] },
-    contents,
-    generationConfig: { temperature: 0.4, maxOutputTokens: 320 },
-  });
-
-  return new Promise((resolve) => {
-    const req = https.request(
-      `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${apiKey}`,
-      { method: 'POST', headers: { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(body) } },
-      (res) => {
-        let data = '';
-        res.on('data', (chunk) => (data += chunk));
-        res.on('end', () => {
-          try {
-            const parsed = JSON.parse(data);
-            const text = parsed?.candidates?.[0]?.content?.parts?.[0]?.text;
-            resolve(text || null);
-          } catch {
-            resolve(null);
-          }
-        });
+async function callGeminiWithModel(apiKey: string, model: string, systemPrompt: string, contents: any[]): Promise<{ text: string | null; status: number; error?: string }> {
+  try {
+    const response = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          system_instruction: { parts: [{ text: systemPrompt }] },
+          contents,
+          generationConfig: { temperature: 0.45, maxOutputTokens: 380 },
+        }),
+        signal: AbortSignal.timeout(10000),
       }
     );
-    req.on('error', () => resolve(null));
-    req.setTimeout(8000, () => {
-      req.destroy();
-      resolve(null);
-    });
-    req.write(body);
-    req.end();
-  });
+    const parsed: any = await response.json();
+    const text = parsed?.candidates?.[0]?.content?.parts?.[0]?.text;
+    if (response.ok && typeof text === 'string' && text.trim()) {
+      return { text: text.trim().replace(/\*\*/g, ''), status: response.status };
+    }
+    return { text: null, status: response.status, error: parsed?.error?.message };
+  } catch (err: any) {
+    return { text: null, status: 0, error: err?.message };
+  }
 }
+
+async function callGeminiIfConfigured(message: string, history: ChatMessage[]): Promise<{ text: string | null; modelUsed?: string; error?: string }> {
+  const apiKey = (process.env.GEMINI_API_KEY || '').trim();
+  if (!apiKey) return { text: null };
+
+  const systemPrompt =
+    'You are NurseGo AI, a careful, empathetic clinical triage and home-healthcare assistant for NurseGo Healthcare Company in India (Chandigarh, Mohali, Kharar, Panchkula Tricity). ' +
+    'Answer the user’s exact question directly, handle typos naturally, and give practical, personalized next steps (self-care, red-flag emergency warnings to call 108/112, and clarifying follow-ups). ' +
+    'Never diagnose definitively or prescribe prescription-only drugs. Plain text only (no Markdown bold ** or # headings). Keep replies clear and concise (3–7 short lines). ' +
+    'When helpful, mention matching NurseGo services: IM Injection, IV Injection, Wound Dressing, Catheterization, Blood Sample Collection, ECG Test at Home, Elderly Care (12h), Physiotherapy Session, or Telehealth Consult.';
+
+  // Gemini requires strictly alternating/valid history starting with 'user'
+  const cleanHistory = history
+    .slice(-8)
+    .filter((m) => m && typeof m.text === 'string' && m.text.trim())
+    .map((m) => ({
+      role: m.sender === 'USER' || m.sender === 'user' ? 'user' : 'model',
+      parts: [{ text: m.text.trim() }],
+    }));
+
+  while (cleanHistory[0]?.role === 'model') {
+    cleanHistory.shift();
+  }
+  const contents = [...cleanHistory];
+  const last = contents[contents.length - 1];
+  if (!last || last.role !== 'user' || last.parts[0]?.text !== message) {
+    contents.push({ role: 'user', parts: [{ text: message }] });
+  }
+
+  for (const model of ['gemini-2.5-flash', 'gemini-2.0-flash']) {
+    const res = await callGeminiWithModel(apiKey, model, systemPrompt, contents);
+    if (res.text) {
+      return { text: res.text, modelUsed: model };
+    }
+    console.warn(`Gemini ${model} failed (${res.status}):`, res.error || 'empty response');
+  }
+
+  return { text: null, error: 'Gemini API request failed' };
+}
+
+export const getAIStatus = async (_req: Request, res: Response): Promise<void> => {
+  res.json({
+    success: true,
+    geminiConfigured: Boolean((process.env.GEMINI_API_KEY || '').trim()),
+  });
+};
 
 export const chatWithAI = async (req: Request, res: Response): Promise<void> => {
   try {
@@ -198,13 +232,15 @@ export const chatWithAI = async (req: Request, res: Response): Promise<void> => 
     const q = clean.toLowerCase();
 
     // Try live Gemini API first if key is present in environment
-    const llmReply = await callGeminiIfConfigured(clean, history);
-    if (llmReply) {
-      const matchedRule = TRIAGE_RULES.find((r) => r.keywords.some((k) => q.includes(k)));
+    const llmResult = await callGeminiIfConfigured(clean, history);
+    if (llmResult.text) {
+      const combinedText = `${q} ${llmResult.text.toLowerCase()}`;
+      const matchedRule = TRIAGE_RULES.find((r) => r.keywords.some((k) => combinedText.includes(k)));
       res.json({
         success: true,
-        reply: llmReply,
-        recommendedService: matchedRule?.recommendedService || null,
+        reply: llmResult.text,
+        model: llmResult.modelUsed,
+        recommendedService: matchedRule?.recommendedService || { name: 'Telehealth Consult', screen: 'VideoConsult' },
         urgency: matchedRule?.urgency || 'routine',
       });
       return;
