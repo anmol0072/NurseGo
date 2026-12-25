@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { View, Text, TextInput, TouchableOpacity, ScrollView, StyleSheet, KeyboardAvoidingView, Platform, Alert, Linking } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { View, Text, TextInput, TouchableOpacity, ScrollView, StyleSheet, KeyboardAvoidingView, Platform, Alert, Linking, Keyboard } from 'react-native';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import io from 'socket.io-client';
@@ -17,10 +17,27 @@ export default function ChatScreen({ route, navigation }: any) {
     .map((p: string) => p[0].toUpperCase())
     .join('') || 'NG';
 
+  const insets = useSafeAreaInsets();
   const [message, setMessage] = useState('');
+  const [keyboardHeight, setKeyboardHeight] = useState(0);
   const [role, setRole] = useState<'PATIENT' | 'NURSE'>('PATIENT');
   const [messages, setMessages] = useState<{ id: string; text: string; sender: string; time: string }[]>([]);
   const socketRef = useRef<any>(null);
+
+  useEffect(() => {
+    const showSub = Keyboard.addListener('keyboardDidShow', (e) => {
+      if (Platform.OS === 'android') {
+        setKeyboardHeight(Math.max(0, (e.endCoordinates?.height || 0) - insets.bottom));
+      }
+    });
+    const hideSub = Keyboard.addListener('keyboardDidHide', () => {
+      if (Platform.OS === 'android') setKeyboardHeight(0);
+    });
+    return () => {
+      showSub.remove();
+      hideSub.remove();
+    };
+  }, [insets.bottom]);
 
   useEffect(() => {
     AsyncStorage.getItem('user').then((uStr) => {
@@ -116,15 +133,17 @@ export default function ChatScreen({ route, navigation }: any) {
         </ScrollView>
 
         {/* Input Area */}
-        <View style={styles.inputArea}>
+        <View style={[styles.inputArea, Platform.OS === 'android' && keyboardHeight > 0 ? { paddingBottom: keyboardHeight + 12 } : null]}>
           <View style={styles.inputWrapper}>
             <TextInput
               style={styles.input}
               placeholder="Type a message..."
-              placeholderTextColor="#94a3b8"
+              placeholderTextColor="#64748b"
               value={message}
               onChangeText={setMessage}
-              multiline
+              returnKeyType="send"
+              blurOnSubmit={false}
+              onSubmitEditing={handleSend}
             />
             <TouchableOpacity onPress={handleSend} style={[styles.sendBtn, !message.trim() && styles.sendBtnDisabled]}>
               <Ionicons name="send" size={18} color="#fff" style={{ marginLeft: 2 }} />

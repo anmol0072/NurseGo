@@ -59,6 +59,12 @@ export const initSocket = (server: HttpServer) => {
       }
     });
 
+    socket.on('vitals_update', (data: { userId: string; deviceName?: string; hr?: number | null; bp?: string | null; spo2?: number | null; temp?: string | null; glucose?: number | null; recordedAt?: string }) => {
+      if (data?.userId) {
+        io.to(`patient_${data.userId}`).emit('vitals_update', data);
+      }
+    });
+
     socket.on('disconnect', () => {
       console.log(`Socket disconnected: ${socket.id}`);
     });

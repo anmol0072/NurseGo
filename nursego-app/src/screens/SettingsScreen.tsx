@@ -184,6 +184,7 @@ export default function SettingsScreen({ navigation }: any) {
             <TextInput 
               style={styles.input} 
               placeholder="Current Password" 
+              placeholderTextColor="#64748b"
               secureTextEntry 
               value={oldPassword} 
               onChangeText={setOldPassword} 
@@ -191,6 +192,7 @@ export default function SettingsScreen({ navigation }: any) {
             <TextInput 
               style={styles.input} 
               placeholder="New Password" 
+              placeholderTextColor="#64748b"
               secureTextEntry 
               value={newPassword} 
               onChangeText={setNewPassword} 
@@ -238,7 +240,7 @@ const styles = StyleSheet.create({
   modalOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.5)', justifyContent: 'center', padding: 20 },
   modalContainer: { backgroundColor: '#fff', padding: 24, borderRadius: 16 },
   modalTitle: { fontSize: 20, fontWeight: 'bold', marginBottom: 16, color: '#1e293b' },
-  input: { backgroundColor: '#f8fafc', borderWidth: 1, borderColor: '#cbd5e1', borderRadius: 8, padding: 12, marginBottom: 12, fontSize: 16 },
+  input: { backgroundColor: '#f8fafc', borderWidth: 1, borderColor: '#cbd5e1', borderRadius: 8, padding: 12, marginBottom: 12, fontSize: 16, color: '#0f172a' },
   modalButtons: { flexDirection: 'row', justifyContent: 'flex-end', marginTop: 16, gap: 12 },
   modalBtn: { paddingVertical: 10, paddingHorizontal: 20, borderRadius: 8 }
 });

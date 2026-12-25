@@ -406,10 +406,24 @@ export const createTreatmentReport = async (req: Request, res: Response): Promis
     });
 
     // Also mark booking as COMPLETED
-    await prisma.booking.update({
+    const updatedBooking = await prisma.booking.update({
       where: { id },
       data: { status: 'COMPLETED' }
     });
+
+    if (updatedBooking.patientId && (bp || pulse || temperature)) {
+      try {
+        const io = require('../socket').getIO();
+        io.to(`patient_${updatedBooking.patientId}`).emit('vitals_update', {
+          userId: updatedBooking.patientId,
+          deviceName: 'Nurse Clinical Checkup',
+          bp: bp || null,
+          hr: pulse ? Number(pulse) : null,
+          temp: temperature || null,
+          recordedAt: new Date().toISOString(),
+        });
+      } catch {}
+    }
 
     res.json({ success: true, report });
   } catch (error) {

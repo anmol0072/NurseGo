@@ -117,35 +117,35 @@ export default function TreatmentReportForm({ route, navigation }: any) {
         <View style={styles.row}>
           <View style={styles.inputGroup}>
             <Text style={styles.label}>Blood Pressure (mmHg)</Text>
-            <TextInput style={styles.input} placeholder="120/80" value={bp} onChangeText={setBp} />
+            <TextInput style={styles.input} placeholder="120/80" placeholderTextColor="#64748b" value={bp} onChangeText={setBp} />
           </View>
           <View style={{width: 16}} />
           <View style={styles.inputGroup}>
             <Text style={styles.label}>Pulse (bpm)</Text>
-            <TextInput style={styles.input} placeholder="72" value={pulse} onChangeText={setPulse} keyboardType="numeric" />
+            <TextInput style={styles.input} placeholder="72" placeholderTextColor="#64748b" value={pulse} onChangeText={setPulse} keyboardType="numeric" />
           </View>
         </View>
 
         <View style={styles.inputGroup}>
           <Text style={styles.label}>Temperature (°F)</Text>
-          <TextInput style={styles.input} placeholder="98.6" value={temperature} onChangeText={setTemperature} keyboardType="numeric" />
+          <TextInput style={styles.input} placeholder="98.6" placeholderTextColor="#64748b" value={temperature} onChangeText={setTemperature} keyboardType="numeric" />
         </View>
 
         <Text style={styles.sectionTitle}>Treatment Details</Text>
 
         <View style={styles.inputGroup}>
           <Text style={styles.label}>Procedure Performed</Text>
-          <TextInput style={styles.textArea} placeholder="e.g. Administered IV fluids, cleaned wound..." value={procedureDone} onChangeText={setProcedureDone} multiline />
+          <TextInput style={styles.textArea} placeholder="e.g. Administered IV fluids, cleaned wound..." placeholderTextColor="#64748b" value={procedureDone} onChangeText={setProcedureDone} multiline />
         </View>
 
         <View style={styles.inputGroup}>
           <Text style={styles.label}>Medicines Administered</Text>
-          <TextInput style={styles.textArea} placeholder="e.g. Paracetamol 500mg" value={medicinesGiven} onChangeText={setMedicinesGiven} multiline />
+          <TextInput style={styles.textArea} placeholder="e.g. Paracetamol 500mg" placeholderTextColor="#64748b" value={medicinesGiven} onChangeText={setMedicinesGiven} multiline />
         </View>
 
         <View style={styles.inputGroup}>
           <Text style={styles.label}>Nurse Notes (Optional)</Text>
-          <TextInput style={styles.textArea} placeholder="Patient responded well to treatment..." value={notes} onChangeText={setNotes} multiline />
+          <TextInput style={styles.textArea} placeholder="Patient responded well to treatment..." placeholderTextColor="#64748b" value={notes} onChangeText={setNotes} multiline />
         </View>
 
         <Text style={styles.sectionTitle}>Wound / Condition Images</Text>

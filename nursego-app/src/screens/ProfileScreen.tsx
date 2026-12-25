@@ -387,7 +387,7 @@ export default function ProfileScreen({ navigation }: any) {
           
           <TouchableOpacity 
             style={styles.menuItem}
-            onPress={() => Linking.openURL('https://nurse-go.vercel.app')}
+            onPress={() => Linking.openURL('https://nursegohealthcarecompany.com')}
           >
             <View style={styles.menuItemLeft}>
               <View style={[styles.iconBox, { backgroundColor: '#dcfce7' }]}>
@@ -450,40 +450,40 @@ export default function ProfileScreen({ navigation }: any) {
 
             <ScrollView showsVerticalScrollIndicator={false} style={{ maxHeight: 500 }}>
               <Text style={styles.inputLabel}>Full Name</Text>
-              <TextInput style={styles.input} value={editForm.name} onChangeText={(text) => setEditForm({...editForm, name: text})} />
+              <TextInput style={styles.input} placeholder="Full Name" placeholderTextColor="#64748b" value={editForm.name} onChangeText={(text) => setEditForm({...editForm, name: text})} />
 
               <Text style={styles.inputLabel}>Phone Number</Text>
-              <TextInput style={styles.input} value={editForm.phone} onChangeText={(text) => setEditForm({...editForm, phone: text})} />
+              <TextInput style={styles.input} placeholder="Phone Number" placeholderTextColor="#64748b" value={editForm.phone} onChangeText={(text) => setEditForm({...editForm, phone: text})} />
 
               {userRole === 'NURSE' ? (
                 <>
                   <Text style={styles.sectionTitle}>Professional Details</Text>
                   <Text style={styles.inputLabel}>Medical License #</Text>
-                  <TextInput style={styles.input} value={editForm.license} onChangeText={(text) => setEditForm({...editForm, license: text})} />
+                  <TextInput style={styles.input} placeholder="License #" placeholderTextColor="#64748b" value={editForm.license} onChangeText={(text) => setEditForm({...editForm, license: text})} />
 
                   <Text style={styles.inputLabel}>Highest Education</Text>
-                  <TextInput style={styles.input} value={editForm.education} onChangeText={(text) => setEditForm({...editForm, education: text})} />
+                  <TextInput style={styles.input} placeholder="Degree / Diploma" placeholderTextColor="#64748b" value={editForm.education} onChangeText={(text) => setEditForm({...editForm, education: text})} />
 
                   <Text style={styles.inputLabel}>Years of Experience</Text>
-                  <TextInput style={styles.input} value={editForm.experience} onChangeText={(text) => setEditForm({...editForm, experience: text})} />
+                  <TextInput style={styles.input} placeholder="Years" placeholderTextColor="#64748b" value={editForm.experience} onChangeText={(text) => setEditForm({...editForm, experience: text})} />
                   
                   <Text style={styles.inputLabel}>Working Availability</Text>
-                  <TextInput style={styles.input} value={editForm.availability} onChangeText={(text) => setEditForm({...editForm, availability: text})} />
+                  <TextInput style={styles.input} placeholder="e.g. 9 AM - 9 PM" placeholderTextColor="#64748b" value={editForm.availability} onChangeText={(text) => setEditForm({...editForm, availability: text})} />
                 </>
               ) : (
                 <>
                   <Text style={styles.sectionTitle}>Medical Details</Text>
                   <Text style={styles.inputLabel}>Blood Type</Text>
-                  <TextInput style={styles.input} value={editForm.bloodType} onChangeText={(text) => setEditForm({...editForm, bloodType: text})} />
+                  <TextInput style={styles.input} placeholder="e.g. O+" placeholderTextColor="#64748b" value={editForm.bloodType} onChangeText={(text) => setEditForm({...editForm, bloodType: text})} />
 
                   <Text style={styles.inputLabel}>Allergies</Text>
-                  <TextInput style={styles.input} value={editForm.allergies} onChangeText={(text) => setEditForm({...editForm, allergies: text})} />
+                  <TextInput style={styles.input} placeholder="Any allergies" placeholderTextColor="#64748b" value={editForm.allergies} onChangeText={(text) => setEditForm({...editForm, allergies: text})} />
 
                   <Text style={styles.inputLabel}>Weight</Text>
-                  <TextInput style={styles.input} value={editForm.weight} onChangeText={(text) => setEditForm({...editForm, weight: text})} />
+                  <TextInput style={styles.input} placeholder="e.g. 68 kg" placeholderTextColor="#64748b" value={editForm.weight} onChangeText={(text) => setEditForm({...editForm, weight: text})} />
 
                   <Text style={styles.inputLabel}>ABHA ID (Ayushman Bharat)</Text>
-                  <TextInput style={styles.input} value={editForm.abhaId} onChangeText={(text) => setEditForm({...editForm, abhaId: text})} placeholder="ABHA-XXXX-XXXX-XXXX" />
+                  <TextInput style={styles.input} placeholderTextColor="#64748b" value={editForm.abhaId} onChangeText={(text) => setEditForm({...editForm, abhaId: text})} placeholder="ABHA-XXXX-XXXX-XXXX" />
                 </>
               )}
             </ScrollView>
@@ -543,12 +543,14 @@ export default function ProfileScreen({ navigation }: any) {
             <TextInput
               style={[styles.input, { marginBottom: 8 }]}
               placeholder="House No, Street, Sector, City *"
+              placeholderTextColor="#64748b"
               value={newAddress.addressLine}
               onChangeText={(t) => setNewAddress({ ...newAddress, addressLine: t })}
             />
             <TextInput
               style={styles.input}
               placeholder="Landmark (Optional)"
+              placeholderTextColor="#64748b"
               value={newAddress.landmark}
               onChangeText={(t) => setNewAddress({ ...newAddress, landmark: t })}
             />

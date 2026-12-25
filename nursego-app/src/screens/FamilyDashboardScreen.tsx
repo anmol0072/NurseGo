@@ -10,6 +10,8 @@ import {
   Modal,
   ActivityIndicator,
   Share,
+  KeyboardAvoidingView,
+  Platform,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
@@ -247,7 +249,7 @@ export default function FamilyDashboardScreen({ navigation }: any) {
       </ScrollView>
 
       <Modal visible={addVisible} transparent animationType="fade" onRequestClose={() => setAddVisible(false)}>
-        <View style={styles.modalOverlay}>
+        <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={styles.modalOverlay}>
           <View style={styles.modalCard}>
             <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
               <Text style={styles.modalTitle}>Link Family Member</Text>
@@ -255,37 +257,43 @@ export default function FamilyDashboardScreen({ navigation }: any) {
                 <Ionicons name="close" size={24} color="#64748b" />
               </TouchableOpacity>
             </View>
-            <TextInput
-              style={styles.input}
-              placeholder="Full Name *"
-              value={form.name}
-              onChangeText={(t) => setForm({ ...form, name: t })}
-            />
-            <TextInput
-              style={styles.input}
-              placeholder="Relation (e.g. Mother, Father, Spouse) *"
-              value={form.relation}
-              onChangeText={(t) => setForm({ ...form, relation: t })}
-            />
-            <TextInput
-              style={styles.input}
-              placeholder="Phone Number (Optional — links their account)"
-              keyboardType="phone-pad"
-              value={form.phone}
-              onChangeText={(t) => setForm({ ...form, phone: t })}
-            />
-            <TextInput
-              style={styles.input}
-              placeholder="UHID (Optional — e.g. NN-1A2B3C)"
-              autoCapitalize="characters"
-              value={form.uhid}
-              onChangeText={(t) => setForm({ ...form, uhid: t })}
-            />
-            <TouchableOpacity style={styles.addMemberPrimaryBtn} onPress={handleAddMember} disabled={saving}>
-              <Text style={styles.addMemberPrimaryText}>{saving ? 'Saving...' : 'Save Family Member'}</Text>
-            </TouchableOpacity>
+            <ScrollView keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
+              <TextInput
+                style={styles.input}
+                placeholder="Full Name *"
+                placeholderTextColor="#64748b"
+                value={form.name}
+                onChangeText={(t) => setForm({ ...form, name: t })}
+              />
+              <TextInput
+                style={styles.input}
+                placeholder="Relation (e.g. Mother, Father, Spouse) *"
+                placeholderTextColor="#64748b"
+                value={form.relation}
+                onChangeText={(t) => setForm({ ...form, relation: t })}
+              />
+              <TextInput
+                style={styles.input}
+                placeholder="Phone Number (Optional — links their account)"
+                placeholderTextColor="#64748b"
+                keyboardType="phone-pad"
+                value={form.phone}
+                onChangeText={(t) => setForm({ ...form, phone: t })}
+              />
+              <TextInput
+                style={styles.input}
+                placeholder="UHID (Optional — e.g. NN-1A2B3C)"
+                placeholderTextColor="#64748b"
+                autoCapitalize="characters"
+                value={form.uhid}
+                onChangeText={(t) => setForm({ ...form, uhid: t })}
+              />
+              <TouchableOpacity style={styles.addMemberPrimaryBtn} onPress={handleAddMember} disabled={saving}>
+                <Text style={styles.addMemberPrimaryText}>{saving ? 'Saving...' : 'Save Family Member'}</Text>
+              </TouchableOpacity>
+            </ScrollView>
           </View>
-        </View>
+        </KeyboardAvoidingView>
       </Modal>
     </SafeAreaView>
   );

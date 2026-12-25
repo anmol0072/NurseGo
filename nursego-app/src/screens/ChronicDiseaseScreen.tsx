@@ -1,17 +1,85 @@
-import React, { useState } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, ScrollView, Animated } from 'react-native';
+import React, { useState, useCallback } from 'react';
+import { View, Text, StyleSheet, TouchableOpacity, ScrollView, Modal, TextInput, Alert } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
-import { LinearGradient } from 'expo-linear-gradient';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { useFocusEffect } from '@react-navigation/native';
+
+const BASE_URL = process.env.EXPO_PUBLIC_API_URL || 'https://nursenow.onrender.com';
+
+interface ConditionReadings {
+  Diabetes?: { value: string; updatedAt: string };
+  Hypertension?: { value: string; updatedAt: string };
+  Asthma?: { value: string; updatedAt: string };
+}
 
 export default function ChronicDiseaseScreen({ navigation }: any) {
-  const [activeTab, setActiveTab] = useState('Diabetes');
+  const [activeTab, setActiveTab] = useState<'Diabetes' | 'Hypertension' | 'Asthma'>('Diabetes');
+  const [readings, setReadings] = useState<ConditionReadings>({});
+  const [userId, setUserId] = useState('guest');
+  const [modalVisible, setModalVisible] = useState(false);
+  const [inputValue, setInputValue] = useState('');
 
-  const conditions = [
-    { id: 'Diabetes', icon: 'water', color: '#3b82f6' },
-    { id: 'Hypertension', icon: 'heart', color: '#ef4444' },
-    { id: 'Asthma', icon: 'cloud', color: '#8b5cf6' },
+  const conditions: { id: 'Diabetes' | 'Hypertension' | 'Asthma'; icon: string; color: string; unit: string; hint: string }[] = [
+    { id: 'Diabetes', icon: 'water', color: '#3b82f6', unit: 'mg/dL', hint: 'e.g. 108' },
+    { id: 'Hypertension', icon: 'heart', color: '#ef4444', unit: 'mmHg', hint: 'e.g. 120/80' },
+    { id: 'Asthma', icon: 'cloud', color: '#8b5cf6', unit: 'SpO2 %', hint: 'e.g. 98' },
   ];
+
+  const loadChronicData = async () => {
+    try {
+      const userStr = await AsyncStorage.getItem('user');
+      const u = userStr ? JSON.parse(userStr) : null;
+      const uid = u?.id || 'guest';
+      setUserId(uid);
+      const token = u?.token || (await AsyncStorage.getItem('token'));
+
+      const savedStr = await AsyncStorage.getItem(`chronic_readings_${uid}`);
+      const next: ConditionReadings = savedStr ? JSON.parse(savedStr) : {};
+
+      if (!next.Hypertension && token) {
+        const res = await fetch(`${BASE_URL}/api/bookings/patient`, {
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        const data = await res.json();
+        const withBp = (data.bookings || []).find((b: any) => b.treatmentReport?.bp);
+        if (withBp) {
+          next.Hypertension = {
+            value: withBp.treatmentReport.bp,
+            updatedAt: new Date(withBp.treatmentReport.createdAt).toLocaleString(),
+          };
+        }
+      }
+      setReadings(next);
+    } catch {}
+  };
+
+  useFocusEffect(
+    useCallback(() => {
+      loadChronicData();
+    }, [])
+  );
+
+  const handleSaveReading = async () => {
+    if (!inputValue.trim()) {
+      Alert.alert('Enter Reading', 'Please enter a valid measurement from your meter.');
+      return;
+    }
+    const next: ConditionReadings = {
+      ...readings,
+      [activeTab]: {
+        value: inputValue.trim(),
+        updatedAt: new Date().toLocaleString(),
+      },
+    };
+    setReadings(next);
+    await AsyncStorage.setItem(`chronic_readings_${userId}`, JSON.stringify(next));
+    setModalVisible(false);
+    setInputValue('');
+  };
+
+  const currentCond = conditions.find((c) => c.id === activeTab)!;
+  const currentReading = readings[activeTab];
 
   return (
     <SafeAreaView style={styles.container}>
@@ -20,14 +88,16 @@ export default function ChronicDiseaseScreen({ navigation }: any) {
           <Ionicons name="arrow-back" size={24} color="#0f172a" />
         </TouchableOpacity>
         <Text style={styles.headerTitle}>Chronic Care Hub</Text>
-        <View style={{ width: 40 }} />
+        <TouchableOpacity onPress={() => setModalVisible(true)} style={styles.backBtn}>
+          <Ionicons name="add" size={22} color="#1d4ed8" />
+        </TouchableOpacity>
       </View>
 
       <View style={styles.tabsContainer}>
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ paddingHorizontal: 20 }}>
           {conditions.map((cond) => (
-            <TouchableOpacity 
-              key={cond.id} 
+            <TouchableOpacity
+              key={cond.id}
               style={[styles.tab, activeTab === cond.id && styles.activeTab]}
               onPress={() => setActiveTab(cond.id)}
             >
@@ -39,126 +109,135 @@ export default function ChronicDiseaseScreen({ navigation }: any) {
       </View>
 
       <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
-        
-        {/* Metric Card */}
         <View style={styles.metricCard}>
           <View style={styles.metricHeader}>
-             <Text style={styles.metricTitle}>Latest Reading</Text>
-             <Text style={styles.metricDate}>Today, 08:30 AM</Text>
+            <Text style={styles.metricTitle}>Latest Reading</Text>
+            <Text style={styles.metricDate}>{currentReading?.updatedAt || 'No reading yet'}</Text>
           </View>
           <View style={styles.metricValueContainer}>
-             <Text style={styles.metricValue}>
-               {activeTab === 'Diabetes' ? '112' : activeTab === 'Hypertension' ? '128/82' : '96%'}
-             </Text>
-             <Text style={styles.metricUnit}>
-               {activeTab === 'Diabetes' ? 'mg/dL' : activeTab === 'Hypertension' ? 'mmHg' : 'SpO2'}
-             </Text>
+            <Text style={styles.metricValue}>{currentReading?.value || '--'}</Text>
+            <Text style={styles.metricUnit}>{currentReading?.value ? currentCond.unit : ''}</Text>
           </View>
-          <View style={styles.statusBadge}>
-            <Ionicons name="checkmark-circle" size={14} color="#10b981" />
-            <Text style={styles.statusText}>In Control Range</Text>
+          <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+            <View style={[styles.statusBadge, !currentReading && { backgroundColor: '#f1f5f9' }]}>
+              <Ionicons name={currentReading ? 'checkmark-circle' : 'time-outline'} size={14} color={currentReading ? '#10b981' : '#64748b'} />
+              <Text style={[styles.statusText, !currentReading && { color: '#64748b' }]}>
+                {currentReading ? 'Recorded Value' : 'Awaiting Real Reading'}
+              </Text>
+            </View>
+            <TouchableOpacity onPress={() => setModalVisible(true)}>
+              <Text style={{ color: '#1d4ed8', fontWeight: '700', fontSize: 13 }}>+ Log Reading</Text>
+            </TouchableOpacity>
           </View>
         </View>
 
-        {/* Management Plan */}
-        <Text style={styles.sectionTitle}>Your Management Plan</Text>
-        
+        <Text style={styles.sectionTitle}>Care Options</Text>
+
         <View style={styles.planCard}>
-           <View style={styles.planIconBox}>
-             <Ionicons name="medical" size={24} color="#1d4ed8" />
-           </View>
-           <View style={styles.planInfo}>
-              <Text style={styles.planTitle}>Weekly Nurse Check-in</Text>
-              <Text style={styles.planDesc}>A certified nurse visits every Sunday to check vitals and adjust medication.</Text>
-           </View>
-           <TouchableOpacity 
-             style={styles.actionBtn}
-             onPress={() => navigation.navigate('FindingNurse', { serviceName: 'Weekly Nurse Check-in', basePrice: 400, distance: 2.5 })}
-           >
-             <Text style={styles.actionBtnText}>Book</Text>
-           </TouchableOpacity>
+          <View style={styles.planIconBox}>
+            <Ionicons name="medical" size={24} color="#1d4ed8" />
+          </View>
+          <View style={styles.planInfo}>
+            <Text style={styles.planTitle}>Home Nurse Vitals &amp; Checkup</Text>
+            <Text style={styles.planDesc}>Book a certified nurse for blood pressure, sugar check, or elderly care at home.</Text>
+          </View>
+          <TouchableOpacity
+            style={styles.actionBtn}
+            onPress={() => navigation.navigate('FindingNurse', { serviceName: 'Elderly Care (12h)', basePrice: 1200, distance: 2.5 })}
+          >
+            <Text style={styles.actionBtnText}>Book</Text>
+          </TouchableOpacity>
         </View>
 
         <View style={styles.planCard}>
-           <View style={styles.planIconBox}>
-             <Ionicons name="nutrition" size={24} color="#10b981" />
-           </View>
-           <View style={styles.planInfo}>
-              <Text style={styles.planTitle}>Dietary Consultation</Text>
-              <Text style={styles.planDesc}>Review your {activeTab.toLowerCase()} diet plan with our nutritionist.</Text>
-           </View>
-           <TouchableOpacity 
-             style={styles.actionBtn}
-             onPress={() => navigation.navigate('FindingNurse', { serviceName: 'Dietary Consultation', basePrice: 600, distance: 4.2 })}
-           >
-             <Text style={styles.actionBtnText}>Book</Text>
-           </TouchableOpacity>
+          <View style={styles.planIconBox}>
+            <Ionicons name="flask" size={24} color="#10b981" />
+          </View>
+          <View style={styles.planInfo}>
+            <Text style={styles.planTitle}>Lab Sample Collection</Text>
+            <Text style={styles.planDesc}>Schedule home blood/HbA1c testing and track reports in Health Records.</Text>
+          </View>
+          <TouchableOpacity
+            style={styles.actionBtn}
+            onPress={() => navigation.navigate('FindingNurse', { serviceName: 'Blood Sample Collection', basePrice: 299, distance: 2.5 })}
+          >
+            <Text style={styles.actionBtnText}>Book</Text>
+          </TouchableOpacity>
         </View>
 
         <View style={styles.planCard}>
-           <View style={styles.planIconBox}>
-             <Ionicons name="document-text" size={24} color="#8b5cf6" />
-           </View>
-           <View style={styles.planInfo}>
-              <Text style={styles.planTitle}>Weekly Report PDF</Text>
-              <Text style={styles.planDesc}>Share this 7-day trend report with your primary doctor.</Text>
-           </View>
-           <TouchableOpacity 
-             style={styles.actionBtn}
-             onPress={() => navigation.navigate('HealthRecords')}
-           >
-             <Text style={styles.actionBtnText}>View</Text>
-           </TouchableOpacity>
+          <View style={styles.planIconBox}>
+            <Ionicons name="videocam" size={24} color="#8b5cf6" />
+          </View>
+          <View style={styles.planInfo}>
+            <Text style={styles.planTitle}>Telehealth Clinical Consult</Text>
+            <Text style={styles.planDesc}>Upload your prescriptions or {activeTab.toLowerCase()} logs for verified nurse review.</Text>
+          </View>
+          <TouchableOpacity
+            style={styles.actionBtn}
+            onPress={() => navigation.navigate('VideoConsult')}
+          >
+            <Text style={styles.actionBtnText}>Consult</Text>
+          </TouchableOpacity>
         </View>
-
-        {/* Doctor Banner */}
-        <LinearGradient colors={['#1e293b', '#0f172a']} style={styles.doctorBanner}>
-           <View style={{ flex: 1 }}>
-             <Text style={styles.bannerTitle}>Consult Specialist</Text>
-             <Text style={styles.bannerDesc}>Not feeling well? Speak to a senior doctor via video call instantly.</Text>
-             <TouchableOpacity style={styles.bannerBtn} onPress={() => navigation.navigate('VideoConsult')}>
-                <Text style={styles.bannerBtnText}>Connect Now</Text>
-             </TouchableOpacity>
-           </View>
-           <Ionicons name="videocam" size={48} color="rgba(255,255,255,0.1)" style={{ position: 'absolute', right: 20, bottom: 20 }} />
-        </LinearGradient>
-
       </ScrollView>
+
+      <Modal visible={modalVisible} transparent animationType="fade" onRequestClose={() => setModalVisible(false)}>
+        <View style={styles.modalOverlay}>
+          <View style={styles.modalCard}>
+            <Text style={styles.modalTitle}>Log {activeTab} Reading ({currentCond.unit})</Text>
+            <TextInput
+              style={styles.input}
+              placeholder={currentCond.hint}
+              placeholderTextColor="#64748b"
+              value={inputValue}
+              onChangeText={setInputValue}
+            />
+            <View style={{ flexDirection: 'row', gap: 10 }}>
+              <TouchableOpacity style={[styles.actionBtn, { flex: 1, backgroundColor: '#f1f5f9', paddingVertical: 12, alignItems: 'center' }]} onPress={() => setModalVisible(false)}>
+                <Text style={[styles.actionBtnText, { color: '#475569' }]}>Cancel</Text>
+              </TouchableOpacity>
+              <TouchableOpacity style={[styles.actionBtn, { flex: 1, paddingVertical: 12, alignItems: 'center' }]} onPress={handleSaveReading}>
+                <Text style={styles.actionBtnText}>Save</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
     </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#f8fafc' },
-  header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 20, paddingVertical: 16, backgroundColor: '#fff' },
-  backBtn: { width: 40, height: 40, borderRadius: 20, backgroundColor: '#f1f5f9', alignItems: 'center', justifyContent: 'center' },
+  container: { flex: 1, backgroundColor: '#f1f5f9' },
+  header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 20, paddingVertical: 16, backgroundColor: '#fff', borderBottomWidth: 1, borderBottomColor: '#e2e8f0' },
+  backBtn: { width: 40, height: 40, borderRadius: 20, backgroundColor: '#f8fafc', alignItems: 'center', justifyContent: 'center' },
   headerTitle: { fontSize: 18, fontWeight: '800', color: '#0f172a' },
-  tabsContainer: { backgroundColor: '#fff', paddingBottom: 16, borderBottomWidth: 1, borderBottomColor: '#e2e8f0' },
-  tab: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, paddingVertical: 10, borderRadius: 20, backgroundColor: '#f1f5f9', marginRight: 12 },
-  activeTab: { backgroundColor: '#1d4ed8' },
-  tabText: { fontSize: 14, fontWeight: '600', color: '#64748b' },
+  tabsContainer: { backgroundColor: '#fff', paddingVertical: 14, borderBottomWidth: 1, borderBottomColor: '#e2e8f0' },
+  tab: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, paddingVertical: 8, borderRadius: 20, backgroundColor: '#f8fafc', marginRight: 12, borderWidth: 1, borderColor: '#e2e8f0' },
+  activeTab: { backgroundColor: '#1d4ed8', borderColor: '#1d4ed8' },
+  tabText: { fontSize: 14, fontWeight: '700', color: '#64748b' },
   activeTabText: { color: '#fff' },
-  content: { padding: 20, paddingBottom: 40 },
-  metricCard: { backgroundColor: '#fff', padding: 20, borderRadius: 20, marginBottom: 24, borderWidth: 1, borderColor: '#e2e8f0', shadowColor: '#000', shadowOffset: { width: 0, height: 4 }, shadowOpacity: 0.03, shadowRadius: 8, elevation: 2 },
-  metricHeader: { flexDirection: 'row', justifyContent: 'space-between', marginBottom: 12 },
-  metricTitle: { fontSize: 14, fontWeight: '600', color: '#64748b' },
-  metricDate: { fontSize: 13, color: '#94a3b8' },
-  metricValueContainer: { flexDirection: 'row', alignItems: 'baseline', marginBottom: 12 },
-  metricValue: { fontSize: 40, fontWeight: '900', color: '#0f172a' },
-  metricUnit: { fontSize: 16, fontWeight: '600', color: '#64748b', marginLeft: 8 },
-  statusBadge: { alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', backgroundColor: '#ecfdf5', paddingHorizontal: 12, paddingVertical: 6, borderRadius: 12 },
-  statusText: { color: '#059669', fontSize: 13, fontWeight: '700', marginLeft: 6 },
+  content: { padding: 20 },
+  metricCard: { backgroundColor: '#fff', borderRadius: 20, padding: 24, marginBottom: 24, shadowColor: '#000', shadowOffset: { width: 0, height: 4 }, shadowOpacity: 0.05, shadowRadius: 8, elevation: 3 },
+  metricHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 },
+  metricTitle: { fontSize: 14, fontWeight: '700', color: '#64748b' },
+  metricDate: { fontSize: 12, color: '#94a3b8' },
+  metricValueContainer: { flexDirection: 'row', alignItems: 'baseline', marginBottom: 16 },
+  metricValue: { fontSize: 42, fontWeight: '900', color: '#0f172a' },
+  metricUnit: { fontSize: 16, fontWeight: '700', color: '#64748b', marginLeft: 8 },
+  statusBadge: { flexDirection: 'row', alignItems: 'center', backgroundColor: '#ecfdf5', alignSelf: 'flex-start', paddingHorizontal: 12, paddingVertical: 6, borderRadius: 12 },
+  statusText: { color: '#059669', fontSize: 12, fontWeight: '700', marginLeft: 6 },
   sectionTitle: { fontSize: 18, fontWeight: '800', color: '#0f172a', marginBottom: 16 },
-  planCard: { flexDirection: 'row', alignItems: 'center', backgroundColor: '#fff', padding: 16, borderRadius: 16, marginBottom: 12, borderWidth: 1, borderColor: '#f1f5f9' },
-  planIconBox: { width: 48, height: 48, borderRadius: 12, backgroundColor: '#f8fafc', alignItems: 'center', justifyContent: 'center', marginRight: 16 },
-  planInfo: { flex: 1 },
-  planTitle: { fontSize: 15, fontWeight: '700', color: '#0f172a', marginBottom: 4 },
+  planCard: { flexDirection: 'row', alignItems: 'center', backgroundColor: '#fff', borderRadius: 16, padding: 16, marginBottom: 16, shadowColor: '#000', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.05, shadowRadius: 4, elevation: 2 },
+  planIconBox: { width: 48, height: 48, borderRadius: 16, backgroundColor: '#f8fafc', alignItems: 'center', justifyContent: 'center', marginRight: 16 },
+  planInfo: { flex: 1, marginRight: 12 },
+  planTitle: { fontSize: 16, fontWeight: '700', color: '#0f172a', marginBottom: 4 },
   planDesc: { fontSize: 12, color: '#64748b', lineHeight: 18 },
-  actionBtn: { backgroundColor: '#eff6ff', paddingHorizontal: 16, paddingVertical: 8, borderRadius: 8, marginLeft: 12 },
-  actionBtnText: { color: '#1d4ed8', fontSize: 13, fontWeight: '700' },
-  doctorBanner: { marginTop: 12, padding: 24, borderRadius: 20, overflow: 'hidden' },
-  bannerTitle: { color: '#fff', fontSize: 20, fontWeight: '800', marginBottom: 8 },
-  bannerDesc: { color: '#94a3b8', fontSize: 14, lineHeight: 20, marginBottom: 20 },
-  bannerBtn: { alignSelf: 'flex-start', backgroundColor: '#3b82f6', paddingHorizontal: 20, paddingVertical: 10, borderRadius: 12 },
-  bannerBtnText: { color: '#fff', fontSize: 14, fontWeight: '700' }
+  actionBtn: { backgroundColor: '#1d4ed8', paddingHorizontal: 16, paddingVertical: 8, borderRadius: 12 },
+  actionBtnText: { color: '#fff', fontWeight: '700', fontSize: 13 },
+  modalOverlay: { flex: 1, backgroundColor: 'rgba(15,23,42,0.6)', justifyContent: 'center', padding: 20 },
+  modalCard: { backgroundColor: '#fff', borderRadius: 24, padding: 22 },
+  modalTitle: { fontSize: 18, fontWeight: '800', color: '#0f172a', marginBottom: 14 },
+  input: { backgroundColor: '#f8fafc', borderWidth: 1, borderColor: '#cbd5e1', borderRadius: 12, paddingHorizontal: 14, paddingVertical: 12, fontSize: 15, color: '#0f172a', marginBottom: 14 },
 });

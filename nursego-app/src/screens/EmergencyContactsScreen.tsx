@@ -4,8 +4,8 @@ import { Ionicons } from '@expo/vector-icons';
 
 const contacts = [
   { id: '1', name: 'National Emergency Number', number: '112', icon: 'call' },
-  { id: '2', name: 'Ambulance', number: '102', icon: 'medical' },
-  { id: '3', name: 'NurseGo Support Helpline', number: '+919876543210', icon: 'headset' },
+  { id: '2', name: 'Ambulance Helpline', number: '108', icon: 'medical' },
+  { id: '3', name: 'NurseGo Support Helpline', number: '+917814012460', icon: 'headset' },
 ];
 
 export default function EmergencyContactsScreen({ navigation }: any) {

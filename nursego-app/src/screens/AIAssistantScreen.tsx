@@ -1,6 +1,17 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { View, Text, TextInput, TouchableOpacity, ScrollView, StyleSheet, KeyboardAvoidingView, Platform, ActivityIndicator } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import {
+  View,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  ScrollView,
+  StyleSheet,
+  KeyboardAvoidingView,
+  Platform,
+  ActivityIndicator,
+  Keyboard,
+} from 'react-native';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 
@@ -15,8 +26,10 @@ interface MessageItem {
 }
 
 export default function AIAssistantScreen({ navigation }: any) {
+  const insets = useSafeAreaInsets();
   const [message, setMessage] = useState('');
   const [isTyping, setIsTyping] = useState(false);
+  const [keyboardHeight, setKeyboardHeight] = useState(0);
   const scrollViewRef = useRef<ScrollView>(null);
   const [messages, setMessages] = useState<MessageItem[]>([
     {
@@ -26,6 +39,22 @@ export default function AIAssistantScreen({ navigation }: any) {
       time: 'Just now',
     },
   ]);
+
+  useEffect(() => {
+    const showSub = Keyboard.addListener('keyboardDidShow', (e) => {
+      if (Platform.OS === 'android') {
+        setKeyboardHeight(Math.max(0, (e.endCoordinates?.height || 0) - insets.bottom));
+      }
+      setTimeout(() => scrollViewRef.current?.scrollToEnd({ animated: true }), 80);
+    });
+    const hideSub = Keyboard.addListener('keyboardDidHide', () => {
+      if (Platform.OS === 'android') setKeyboardHeight(0);
+    });
+    return () => {
+      showSub.remove();
+      hideSub.remove();
+    };
+  }, [insets.bottom]);
 
   useEffect(() => {
     scrollViewRef.current?.scrollToEnd({ animated: true });
@@ -112,8 +141,14 @@ export default function AIAssistantScreen({ navigation }: any) {
       <KeyboardAvoidingView
         style={styles.keyboardView}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        keyboardVerticalOffset={Platform.OS === 'ios' ? insets.top : 0}
       >
-        <ScrollView ref={scrollViewRef} style={styles.chatArea} contentContainerStyle={styles.chatContent}>
+        <ScrollView
+          ref={scrollViewRef}
+          style={styles.chatArea}
+          contentContainerStyle={styles.chatContent}
+          keyboardShouldPersistTaps="handled"
+        >
           <View style={styles.disclaimer}>
             <Text style={styles.disclaimerText}>AI recommendations do not replace professional medical advice.</Text>
           </View>
@@ -168,15 +203,18 @@ export default function AIAssistantScreen({ navigation }: any) {
           )}
         </ScrollView>
 
-        <View style={styles.inputArea}>
+        <View style={[styles.inputArea, Platform.OS === 'android' && keyboardHeight > 0 ? { paddingBottom: keyboardHeight + 12 } : null]}>
           <View style={styles.inputWrapper}>
             <TextInput
               style={styles.input}
               placeholder="Describe your symptoms..."
-              placeholderTextColor="#94a3b8"
+              placeholderTextColor="#64748b"
               value={message}
               onChangeText={setMessage}
-              multiline
+              returnKeyType="send"
+              enablesReturnKeyAutomatically={true}
+              blurOnSubmit={false}
+              onSubmitEditing={() => handleSend()}
             />
             <TouchableOpacity
               onPress={() => handleSend()}
@@ -217,9 +255,9 @@ const styles = StyleSheet.create({
   bubbleTextAI: { color: '#334155' },
   actionChip: { flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', backgroundColor: '#0f766e', paddingHorizontal: 14, paddingVertical: 8, borderRadius: 14, marginTop: 8 },
   actionChipText: { color: '#fff', fontSize: 12, fontWeight: '700', marginLeft: 6 },
-  inputArea: { padding: 16, backgroundColor: '#fff', borderTopWidth: 1, borderTopColor: '#f1f5f9' },
-  inputWrapper: { flexDirection: 'row', alignItems: 'flex-end', backgroundColor: '#f8fafc', borderRadius: 28, paddingLeft: 20, paddingRight: 8, paddingVertical: 8, borderWidth: 1, borderColor: '#e2e8f0' },
-  input: { flex: 1, maxHeight: 120, paddingVertical: 10, paddingRight: 12, fontSize: 16, color: '#0f172a' },
+  inputArea: { paddingHorizontal: 16, paddingTop: 12, paddingBottom: 14, backgroundColor: '#fff', borderTopWidth: 1, borderTopColor: '#e2e8f0' },
+  inputWrapper: { flexDirection: 'row', alignItems: 'center', backgroundColor: '#f8fafc', borderRadius: 28, paddingLeft: 18, paddingRight: 8, paddingVertical: 6, borderWidth: 1, borderColor: '#cbd5e1' },
+  input: { flex: 1, minHeight: 42, maxHeight: 110, paddingVertical: 8, paddingRight: 10, fontSize: 16, color: '#0f172a' },
   sendBtn: { width: 44, height: 44, borderRadius: 22, backgroundColor: '#0f766e', alignItems: 'center', justifyContent: 'center', shadowColor: '#0f766e', shadowOffset: { width: 0, height: 4 }, shadowOpacity: 0.3, shadowRadius: 8, elevation: 4 },
   sendBtnDisabled: { backgroundColor: '#cbd5e1', shadowOpacity: 0 },
 });
