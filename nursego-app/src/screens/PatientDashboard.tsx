@@ -685,16 +685,18 @@ export default function PatientDashboard({ navigation }: any) {
               ))}
             </View>
             <TextInput
-              style={{ backgroundColor: '#f8fafc', borderWidth: 1, borderColor: '#e2e8f0', borderRadius: 12, padding: 12, marginBottom: 10 }}
+              style={{ backgroundColor: '#f8fafc', borderWidth: 1, borderColor: '#e2e8f0', borderRadius: 12, padding: 12, marginBottom: 10, color: '#0f172a' }}
               value={addressLabel}
               onChangeText={setAddressLabel}
               placeholder="Label (e.g. Home)"
+              placeholderTextColor="#64748b"
             />
             <TextInput
-              style={{ backgroundColor: '#f8fafc', borderWidth: 1, borderColor: '#e2e8f0', borderRadius: 12, padding: 12, marginBottom: 16 }}
+              style={{ backgroundColor: '#f8fafc', borderWidth: 1, borderColor: '#e2e8f0', borderRadius: 12, padding: 12, marginBottom: 16, color: '#0f172a' }}
               value={locationText}
               onChangeText={setLocationText}
               placeholder="Full address"
+              placeholderTextColor="#64748b"
             />
             <View style={{ flexDirection: 'row', gap: 10 }}>
               <TouchableOpacity

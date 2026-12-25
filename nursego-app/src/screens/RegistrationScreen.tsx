@@ -179,6 +179,7 @@ export default function RegistrationScreen({ route, navigation }: any) {
               <TextInput
                 style={[styles.input]}
                 placeholder="Email Address"
+                placeholderTextColor="#94a3b8"
                 value={formData.email}
                 editable={true}
                 onChangeText={(text) => setFormData({...formData, email: text})}

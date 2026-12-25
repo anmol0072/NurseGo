@@ -482,6 +482,7 @@ export default function PaymentScreen({ route, navigation }: any) {
               value={topupAmount}
               onChangeText={setTopupAmount}
               placeholder="Enter amount (₹)"
+              placeholderTextColor="#64748b"
             />
             <TouchableOpacity style={styles.payButton} onPress={handleWalletTopup}>
               <Text style={styles.payButtonText}>Pay ₹{topupAmount || '0'} via Razorpay</Text>
@@ -528,5 +529,5 @@ const styles = StyleSheet.create({
   amtChip: { flex: 1, marginHorizontal: 4, paddingVertical: 10, borderRadius: 10, backgroundColor: '#f1f5f9', alignItems: 'center' },
   amtChipActive: { backgroundColor: '#1d4ed8' },
   amtChipText: { fontWeight: '700', color: '#334155' },
-  amountInput: { backgroundColor: '#f8fafc', borderWidth: 1, borderColor: '#e2e8f0', borderRadius: 12, padding: 14, fontSize: 16, fontWeight: '700', marginBottom: 16 },
+  amountInput: { backgroundColor: '#f8fafc', borderWidth: 1, borderColor: '#e2e8f0', borderRadius: 12, padding: 14, fontSize: 16, fontWeight: '700', marginBottom: 16, color: '#0f172a' },
 });

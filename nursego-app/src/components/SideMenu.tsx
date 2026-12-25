@@ -31,7 +31,7 @@ export default function SideMenu({ visible, onClose, navigation }: SideMenuProps
     if (id === 'logout') {
       await AsyncStorage.removeItem('user');
       onClose();
-      navigation.replace('Login');
+      navigation.replace('Auth');
     } else if (id === 'offers') {
       onClose();
       navigation.navigate('Offers');

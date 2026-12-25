@@ -909,16 +909,18 @@ export default function NurseDashboard({ navigation }: any) {
               Consultation Summary & Advice
             </Text>
             <TextInput
-              style={{ backgroundColor: '#f8fafc', borderWidth: 1, borderColor: '#e2e8f0', borderRadius: 12, padding: 12, minHeight: 90, textAlignVertical: 'top', marginBottom: 10 }}
+              style={{ backgroundColor: '#f8fafc', borderWidth: 1, borderColor: '#e2e8f0', borderRadius: 12, padding: 12, minHeight: 90, textAlignVertical: 'top', marginBottom: 10, color: '#0f172a' }}
               multiline
               placeholder="Clinical advice / care instructions for the patient *"
+              placeholderTextColor="#64748b"
               value={adviceText}
               onChangeText={setAdviceText}
             />
             <TextInput
-              style={{ backgroundColor: '#f8fafc', borderWidth: 1, borderColor: '#e2e8f0', borderRadius: 12, padding: 12, minHeight: 60, textAlignVertical: 'top', marginBottom: 16 }}
+              style={{ backgroundColor: '#f8fafc', borderWidth: 1, borderColor: '#e2e8f0', borderRadius: 12, padding: 12, minHeight: 60, textAlignVertical: 'top', marginBottom: 16, color: '#0f172a' }}
               multiline
               placeholder="Additional notes (optional)"
+              placeholderTextColor="#64748b"
               value={notesText}
               onChangeText={setNotesText}
             />

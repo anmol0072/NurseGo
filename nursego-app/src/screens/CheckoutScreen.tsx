@@ -373,12 +373,14 @@ export default function CheckoutScreen({ route, navigation }: any) {
             <TextInput
               style={[styles.addressInput, { marginBottom: 10 }]}
               placeholder="House No, Street, Sector, City *"
+              placeholderTextColor="#64748b"
               value={newAddressForm.addressLine}
               onChangeText={(t) => setNewAddressForm({ ...newAddressForm, addressLine: t })}
             />
             <TextInput
               style={[styles.addressInput, { marginBottom: 16 }]}
               placeholder="Landmark (Optional)"
+              placeholderTextColor="#64748b"
               value={newAddressForm.landmark}
               onChangeText={(t) => setNewAddressForm({ ...newAddressForm, landmark: t })}
             />

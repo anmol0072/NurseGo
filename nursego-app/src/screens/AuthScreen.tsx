@@ -270,6 +270,7 @@ export default function AuthScreen({ navigation }: any) {
                         <TextInput 
                           style={styles.input} 
                           placeholder="9999999999" 
+                          placeholderTextColor="#94a3b8"
                           keyboardType="phone-pad"
                           value={phone} 
                           onChangeText={setPhone} 
@@ -297,6 +298,7 @@ export default function AuthScreen({ navigation }: any) {
                         <TextInput 
                           style={styles.input} 
                           placeholder="1234" 
+                          placeholderTextColor="#94a3b8"
                           keyboardType="number-pad"
                           value={otpCode} 
                           onChangeText={setOtpCode} 
