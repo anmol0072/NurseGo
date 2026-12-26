@@ -270,6 +270,10 @@ export const updateMe = async (req: Request, res: Response): Promise<void> => {
     res.json({ success: true, user });
   } catch (error: any) {
     console.error('Update me error:', error);
+    if (error?.code === 'P2002') {
+      res.status(409).json({ success: false, message: 'This phone number is already linked to another account.' });
+      return;
+    }
     res.status(500).json({ success: false, message: error?.message || 'Failed to update profile' });
   }
 };

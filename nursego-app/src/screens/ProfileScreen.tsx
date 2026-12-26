@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
-import { View, Text, TouchableOpacity, ScrollView, StyleSheet, Linking, Alert, Modal, TextInput, Platform, KeyboardAvoidingView, Image } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { View, Text, TouchableOpacity, ScrollView, StyleSheet, Linking, Alert, Modal, TextInput, Platform, Image, Keyboard, Dimensions } from 'react-native';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as ImagePicker from 'expo-image-picker';
@@ -9,8 +9,21 @@ import FeatureUnavailableModal from '../components/FeatureUnavailableModal';
 const BASE_URL = process.env.EXPO_PUBLIC_API_URL || 'https://nursenow.onrender.com';
 
 export default function ProfileScreen({ navigation }: any) {
+  const insets = useSafeAreaInsets();
+  const [keyboardHeight, setKeyboardHeight] = useState(0);
   const [modalVisible, setModalVisible] = useState(false);
   const [modalData, setModalData] = useState({ title: '', message: '' });
+
+  useEffect(() => {
+    const showEvent = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
+    const hideEvent = Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide';
+    const showSub = Keyboard.addListener(showEvent, (e) => setKeyboardHeight(e.endCoordinates?.height || 0));
+    const hideSub = Keyboard.addListener(hideEvent, () => setKeyboardHeight(0));
+    return () => {
+      showSub.remove();
+      hideSub.remove();
+    };
+  }, []);
 
   const [editModalVisible, setEditModalVisible] = useState(false);
   const [addressesModalVisible, setAddressesModalVisible] = useState(false);
@@ -20,7 +33,8 @@ export default function ProfileScreen({ navigation }: any) {
 
   const [profileData, setProfileData] = useState({
     name: 'User',
-    phone: 'Not added',
+    phone: '',
+    email: '',
     bloodType: 'Not set',
     allergies: 'None',
     weight: 'Not set',
@@ -38,7 +52,8 @@ export default function ProfileScreen({ navigation }: any) {
   const applyUserToState = (u: any) => {
     const next = {
       name: u.name || 'User',
-      phone: u.phone || u.email || 'Not added',
+      phone: u.phone || '',
+      email: u.email || '',
       bloodType: u.bloodType || 'Not set',
       allergies: u.allergies || 'None',
       weight: u.weight || 'Not set',
@@ -125,6 +140,17 @@ export default function ProfileScreen({ navigation }: any) {
   };
 
   const handleSaveProfile = async () => {
+    const trimmedName = (editForm.name || '').trim();
+    if (!trimmedName) {
+      Alert.alert('Name Required', 'Please enter your full name.');
+      return;
+    }
+    const cleanPhone = (editForm.phone || '').replace(/\s+/g, ' ').trim();
+    if (cleanPhone && cleanPhone.includes('@')) {
+      Alert.alert('Invalid Phone', 'Please enter a valid mobile number (without email).');
+      return;
+    }
+
     setSavingProfile(true);
     try {
       const userStr = await AsyncStorage.getItem('user');
@@ -133,8 +159,8 @@ export default function ProfileScreen({ navigation }: any) {
 
       if (token) {
         const payload: any = {
-          name: editForm.name,
-          phone: editForm.phone === 'Not added' ? null : editForm.phone,
+          name: trimmedName,
+          phone: cleanPhone && cleanPhone !== 'Not added' ? cleanPhone : null,
         };
         if (userRole === 'NURSE') {
           payload.incRegistrationNumber = editForm.license === 'Pending Verification' ? null : editForm.license;
@@ -166,11 +192,14 @@ export default function ProfileScreen({ navigation }: any) {
           setSavingProfile(false);
           return;
         }
+        Alert.alert('Could Not Save', data.message || 'Please check your details and try again.');
+        setSavingProfile(false);
+        return;
       }
 
-      setProfileData(editForm);
+      setProfileData({ ...editForm, name: trimmedName, phone: cleanPhone });
       if (u) {
-        await AsyncStorage.setItem('user', JSON.stringify({ ...u, name: editForm.name, phone: editForm.phone }));
+        await AsyncStorage.setItem('user', JSON.stringify({ ...u, name: trimmedName, phone: cleanPhone }));
       }
       setEditModalVisible(false);
     } catch {
@@ -259,7 +288,7 @@ export default function ProfileScreen({ navigation }: any) {
               <Ionicons name="pencil" size={20} color="#1d4ed8" />
             </TouchableOpacity>
           </View>
-          <Text style={styles.userPhone}>{profileData.phone}</Text>
+          <Text style={styles.userPhone}>{profileData.phone || profileData.email || 'Not added'}</Text>
           <View style={styles.uhidBadge}>
             <Text style={styles.uhidText}>UHID: {profileData.uhid}</Text>
           </View>
@@ -439,21 +468,39 @@ export default function ProfileScreen({ navigation }: any) {
 
       {/* Edit Profile Modal */}
       <Modal visible={editModalVisible} animationType="slide" transparent={true} onRequestClose={() => setEditModalVisible(false)}>
-        <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={styles.modalOverlay}>
-          <View style={styles.modalContent}>
+        <View style={[styles.modalOverlay, { paddingBottom: keyboardHeight, paddingTop: Math.max(insets.top + 12, 24) }]}>
+          <View style={[styles.modalContent, { maxHeight: Dimensions.get('window').height - keyboardHeight - Math.max(insets.top + 20, 32), paddingBottom: Math.max(insets.bottom, 20) }]}>
             <View style={styles.modalHeader}>
               <Text style={styles.modalTitle}>Edit Profile</Text>
-              <TouchableOpacity onPress={() => setEditModalVisible(false)}>
+              <TouchableOpacity onPress={() => { Keyboard.dismiss(); setEditModalVisible(false); }}>
                 <Ionicons name="close" size={24} color="#64748b" />
               </TouchableOpacity>
             </View>
 
-            <ScrollView showsVerticalScrollIndicator={false} style={{ maxHeight: 500 }}>
-              <Text style={styles.inputLabel}>Full Name</Text>
-              <TextInput style={styles.input} placeholder="Full Name" placeholderTextColor="#64748b" value={editForm.name} onChangeText={(text) => setEditForm({...editForm, name: text})} />
+            <ScrollView
+              showsVerticalScrollIndicator={true}
+              keyboardShouldPersistTaps="handled"
+              style={{ flexShrink: 1 }}
+              contentContainerStyle={{ paddingBottom: 12 }}
+            >
+              <Text style={[styles.inputLabel, { marginTop: 0 }]}>Full Name *</Text>
+              <TextInput
+                style={styles.input}
+                placeholder="Enter your full name"
+                placeholderTextColor="#64748b"
+                value={editForm.name}
+                onChangeText={(text) => setEditForm({ ...editForm, name: text })}
+              />
 
               <Text style={styles.inputLabel}>Phone Number</Text>
-              <TextInput style={styles.input} placeholder="Phone Number" placeholderTextColor="#64748b" value={editForm.phone} onChangeText={(text) => setEditForm({...editForm, phone: text})} />
+              <TextInput
+                style={styles.input}
+                placeholder="10-digit mobile number"
+                placeholderTextColor="#64748b"
+                keyboardType="phone-pad"
+                value={editForm.phone}
+                onChangeText={(text) => setEditForm({ ...editForm, phone: text })}
+              />
 
               {userRole === 'NURSE' ? (
                 <>
@@ -472,7 +519,7 @@ export default function ProfileScreen({ navigation }: any) {
                 </>
               ) : (
                 <>
-                  <Text style={styles.sectionTitle}>Medical Details</Text>
+                  <Text style={[styles.sectionTitle, { marginTop: 20, marginBottom: 4 }]}>Medical Details</Text>
                   <Text style={styles.inputLabel}>Blood Type</Text>
                   <TextInput style={styles.input} placeholder="e.g. O+" placeholderTextColor="#64748b" value={editForm.bloodType} onChangeText={(text) => setEditForm({...editForm, bloodType: text})} />
 
@@ -488,25 +535,25 @@ export default function ProfileScreen({ navigation }: any) {
               )}
             </ScrollView>
 
-            <TouchableOpacity style={styles.saveBtn} onPress={handleSaveProfile} disabled={savingProfile}>
+            <TouchableOpacity style={[styles.saveBtn, { marginTop: 14 }]} onPress={handleSaveProfile} disabled={savingProfile}>
               <Text style={styles.saveBtnText}>{savingProfile ? 'Saving...' : 'Save Changes'}</Text>
             </TouchableOpacity>
           </View>
-        </KeyboardAvoidingView>
+        </View>
       </Modal>
 
       {/* Saved Addresses Modal */}
       <Modal visible={addressesModalVisible} animationType="slide" transparent={true} onRequestClose={() => setAddressesModalVisible(false)}>
-        <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={styles.modalOverlay}>
-          <View style={styles.modalContent}>
+        <View style={[styles.modalOverlay, { paddingBottom: keyboardHeight, paddingTop: Math.max(insets.top + 12, 24) }]}>
+          <View style={[styles.modalContent, { maxHeight: Dimensions.get('window').height - keyboardHeight - Math.max(insets.top + 20, 32), paddingBottom: Math.max(insets.bottom, 20) }]}>
             <View style={styles.modalHeader}>
               <Text style={styles.modalTitle}>Saved Addresses</Text>
-              <TouchableOpacity onPress={() => setAddressesModalVisible(false)}>
+              <TouchableOpacity onPress={() => { Keyboard.dismiss(); setAddressesModalVisible(false); }}>
                 <Ionicons name="close" size={24} color="#64748b" />
               </TouchableOpacity>
             </View>
 
-            <ScrollView style={{ maxHeight: 260, marginBottom: 16 }}>
+            <ScrollView keyboardShouldPersistTaps="handled" style={{ flexShrink: 1 }}>
               {addresses.length === 0 ? (
                 <Text style={{ color: '#64748b', textAlign: 'center', paddingVertical: 16 }}>
                   No saved addresses yet. Add one below for faster bookings.
@@ -526,39 +573,39 @@ export default function ProfileScreen({ navigation }: any) {
                   </View>
                 ))
               )}
-            </ScrollView>
 
-            <Text style={styles.inputLabel}>Add New Address</Text>
-            <View style={{ flexDirection: 'row', gap: 8, marginBottom: 8 }}>
-              {['Home', 'Work', 'Parents'].map((lbl) => (
-                <TouchableOpacity
-                  key={lbl}
-                  onPress={() => setNewAddress({ ...newAddress, label: lbl })}
-                  style={{ paddingHorizontal: 12, paddingVertical: 6, borderRadius: 16, backgroundColor: newAddress.label === lbl ? '#1d4ed8' : '#f1f5f9' }}
-                >
-                  <Text style={{ fontSize: 12, fontWeight: '700', color: newAddress.label === lbl ? '#fff' : '#475569' }}>{lbl}</Text>
-                </TouchableOpacity>
-              ))}
-            </View>
-            <TextInput
-              style={[styles.input, { marginBottom: 8 }]}
-              placeholder="House No, Street, Sector, City *"
-              placeholderTextColor="#64748b"
-              value={newAddress.addressLine}
-              onChangeText={(t) => setNewAddress({ ...newAddress, addressLine: t })}
-            />
-            <TextInput
-              style={styles.input}
-              placeholder="Landmark (Optional)"
-              placeholderTextColor="#64748b"
-              value={newAddress.landmark}
-              onChangeText={(t) => setNewAddress({ ...newAddress, landmark: t })}
-            />
-            <TouchableOpacity style={styles.saveBtn} onPress={handleSaveNewAddress}>
+              <Text style={styles.inputLabel}>Add New Address</Text>
+              <View style={{ flexDirection: 'row', gap: 8, marginBottom: 8 }}>
+                {['Home', 'Work', 'Parents'].map((lbl) => (
+                  <TouchableOpacity
+                    key={lbl}
+                    onPress={() => setNewAddress({ ...newAddress, label: lbl })}
+                    style={{ paddingHorizontal: 12, paddingVertical: 6, borderRadius: 16, backgroundColor: newAddress.label === lbl ? '#1d4ed8' : '#f1f5f9' }}
+                  >
+                    <Text style={{ fontSize: 12, fontWeight: '700', color: newAddress.label === lbl ? '#fff' : '#475569' }}>{lbl}</Text>
+                  </TouchableOpacity>
+                ))}
+              </View>
+              <TextInput
+                style={[styles.input, { marginBottom: 8 }]}
+                placeholder="House No, Street, Sector, City *"
+                placeholderTextColor="#64748b"
+                value={newAddress.addressLine}
+                onChangeText={(t) => setNewAddress({ ...newAddress, addressLine: t })}
+              />
+              <TextInput
+                style={styles.input}
+                placeholder="Landmark (Optional)"
+                placeholderTextColor="#64748b"
+                value={newAddress.landmark}
+                onChangeText={(t) => setNewAddress({ ...newAddress, landmark: t })}
+              />
+            </ScrollView>
+            <TouchableOpacity style={[styles.saveBtn, { marginTop: 14 }]} onPress={handleSaveNewAddress}>
               <Text style={styles.saveBtnText}>Save Address</Text>
             </TouchableOpacity>
           </View>
-        </KeyboardAvoidingView>
+        </View>
       </Modal>
 
     </SafeAreaView>

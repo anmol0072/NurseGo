@@ -16,6 +16,7 @@ import { Ionicons } from '@expo/vector-icons';
 import * as DocumentPicker from 'expo-document-picker';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useFocusEffect } from '@react-navigation/native';
+import { WheelTimeModal } from '../components/DateTimePickers';
 
 const BASE_URL = process.env.EXPO_PUBLIC_API_URL || 'https://nursenow.onrender.com';
 
@@ -37,7 +38,8 @@ export default function MedicationScreen({ navigation }: any) {
   const [uploading, setUploading] = useState(false);
 
   const [addVisible, setAddVisible] = useState(false);
-  const [medForm, setMedForm] = useState({ name: '', time: '', type: 'After Food' });
+  const [timePickerVisible, setTimePickerVisible] = useState(false);
+  const [medForm, setMedForm] = useState({ name: '', time: '08:00 AM', type: 'After Food' });
 
   const loadMedications = async () => {
     try {
@@ -100,7 +102,7 @@ export default function MedicationScreen({ navigation }: any) {
     };
     await persistPills([newItem, ...pills]);
     setAddVisible(false);
-    setMedForm({ name: '', time: '', type: 'After Food' });
+    setMedForm({ name: '', time: '08:00 AM', type: 'After Food' });
   };
 
   const handleDeletePill = async (id: string) => {
@@ -256,13 +258,33 @@ export default function MedicationScreen({ navigation }: any) {
               value={medForm.name}
               onChangeText={(t) => setMedForm({ ...medForm, name: t })}
             />
-            <TextInput
-              style={styles.input}
-              placeholder="Time (e.g. 08:00 AM)"
-              placeholderTextColor="#64748b"
-              value={medForm.time}
-              onChangeText={(t) => setMedForm({ ...medForm, time: t })}
-            />
+            <TouchableOpacity
+              style={styles.timePickerBtn}
+              onPress={() => {
+                setAddVisible(false);
+                setTimePickerVisible(true);
+              }}
+            >
+              <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                <Ionicons name="time-outline" size={20} color="#0f766e" style={{ marginRight: 10 }} />
+                <Text style={styles.timePickerValue}>{medForm.time || 'Select Dose Time'}</Text>
+              </View>
+              <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                <Text style={styles.timePickerHint}>Change</Text>
+                <Ionicons name="chevron-forward" size={18} color="#64748b" />
+              </View>
+            </TouchableOpacity>
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 10 }}>
+              {['After Food', 'Before Food', 'With Food', 'Bedtime'].map((opt) => (
+                <TouchableOpacity
+                  key={opt}
+                  onPress={() => setMedForm({ ...medForm, type: opt })}
+                  style={[styles.timingChip, medForm.type === opt && styles.timingChipActive]}
+                >
+                  <Text style={[styles.timingChipText, medForm.type === opt && { color: '#fff' }]}>{opt}</Text>
+                </TouchableOpacity>
+              ))}
+            </View>
             <TextInput
               style={styles.input}
               placeholder="Instruction (e.g. After Breakfast)"
@@ -281,6 +303,21 @@ export default function MedicationScreen({ navigation }: any) {
           </View>
         </View>
       </Modal>
+
+      <WheelTimeModal
+        visible={timePickerVisible}
+        initialTime={medForm.time || '08:00 AM'}
+        accentColor="#0f766e"
+        onConfirm={(selected) => {
+          setMedForm({ ...medForm, time: selected });
+          setTimePickerVisible(false);
+          setAddVisible(true);
+        }}
+        onClose={() => {
+          setTimePickerVisible(false);
+          setAddVisible(true);
+        }}
+      />
     </SafeAreaView>
   );
 }
@@ -324,4 +361,21 @@ const styles = StyleSheet.create({
   modalCard: { backgroundColor: '#fff', borderRadius: 24, padding: 22 },
   modalTitle: { fontSize: 18, fontWeight: '800', color: '#0f172a', marginBottom: 14 },
   input: { backgroundColor: '#f8fafc', borderWidth: 1, borderColor: '#cbd5e1', borderRadius: 12, paddingHorizontal: 14, paddingVertical: 12, fontSize: 15, color: '#0f172a', marginBottom: 10 },
+  timePickerBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    backgroundColor: '#f8fafc',
+    borderWidth: 1,
+    borderColor: '#cbd5e1',
+    borderRadius: 12,
+    paddingHorizontal: 14,
+    paddingVertical: 13,
+    marginBottom: 10,
+  },
+  timePickerValue: { fontSize: 15, fontWeight: '700', color: '#0f172a' },
+  timePickerHint: { fontSize: 13, fontWeight: '700', color: '#0f766e', marginRight: 4 },
+  timingChip: { paddingHorizontal: 12, paddingVertical: 6, borderRadius: 16, backgroundColor: '#f1f5f9', borderWidth: 1, borderColor: '#e2e8f0' },
+  timingChipActive: { backgroundColor: '#0f766e', borderColor: '#0f766e' },
+  timingChipText: { fontSize: 12, fontWeight: '700', color: '#475569' },
 });
