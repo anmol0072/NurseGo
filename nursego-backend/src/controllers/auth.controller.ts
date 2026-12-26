@@ -216,11 +216,12 @@ export const updateMe = async (req: Request, res: Response): Promise<void> => {
       return;
     }
 
-    const { name, phone, age, gender, address, bloodType, allergies, weight, abhaId, skills, experience, incRegistrationNumber, currentLat, currentLng } = req.body;
+    const { name, phone, email, age, gender, address, bloodType, allergies, weight, abhaId, skills, experience, incRegistrationNumber, currentLat, currentLng } = req.body;
 
     const data: Record<string, any> = {};
     if (name !== undefined) data.name = String(name).trim();
-    if (phone !== undefined) data.phone = String(phone).trim() || null;
+    if (phone !== undefined) data.phone = phone ? String(phone).trim() : null;
+    if (email !== undefined) data.email = email ? String(email).trim().toLowerCase() : null;
     if (age !== undefined) data.age = age ? Number(age) : null;
     if (gender !== undefined) data.gender = gender || null;
     if (address !== undefined) data.address = String(address).trim() || null;
@@ -271,7 +272,7 @@ export const updateMe = async (req: Request, res: Response): Promise<void> => {
   } catch (error: any) {
     console.error('Update me error:', error);
     if (error?.code === 'P2002') {
-      res.status(409).json({ success: false, message: 'This phone number is already linked to another account.' });
+      res.status(409).json({ success: false, message: 'This email address or phone number is already linked to another account.' });
       return;
     }
     res.status(500).json({ success: false, message: error?.message || 'Failed to update profile' });

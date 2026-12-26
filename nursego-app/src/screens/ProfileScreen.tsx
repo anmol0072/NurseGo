@@ -1,5 +1,19 @@
 import React, { useState, useEffect } from 'react';
-import { View, Text, TouchableOpacity, ScrollView, StyleSheet, Linking, Alert, Modal, TextInput, Platform, Image, Keyboard, Dimensions } from 'react-native';
+import {
+  View,
+  Text,
+  TouchableOpacity,
+  ScrollView,
+  StyleSheet,
+  Linking,
+  Alert,
+  Modal,
+  TextInput,
+  Platform,
+  KeyboardAvoidingView,
+  Image,
+  Keyboard,
+} from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -8,28 +22,19 @@ import FeatureUnavailableModal from '../components/FeatureUnavailableModal';
 
 const BASE_URL = process.env.EXPO_PUBLIC_API_URL || 'https://nursenow.onrender.com';
 
+type LoginMethod = 'GOOGLE' | 'EMAIL' | 'PHONE';
+
 export default function ProfileScreen({ navigation }: any) {
   const insets = useSafeAreaInsets();
-  const [keyboardHeight, setKeyboardHeight] = useState(0);
   const [modalVisible, setModalVisible] = useState(false);
   const [modalData, setModalData] = useState({ title: '', message: '' });
-
-  useEffect(() => {
-    const showEvent = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
-    const hideEvent = Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide';
-    const showSub = Keyboard.addListener(showEvent, (e) => setKeyboardHeight(e.endCoordinates?.height || 0));
-    const hideSub = Keyboard.addListener(hideEvent, () => setKeyboardHeight(0));
-    return () => {
-      showSub.remove();
-      hideSub.remove();
-    };
-  }, []);
 
   const [editModalVisible, setEditModalVisible] = useState(false);
   const [addressesModalVisible, setAddressesModalVisible] = useState(false);
   const [addresses, setAddresses] = useState<any[]>([]);
   const [newAddress, setNewAddress] = useState({ label: 'Home', addressLine: '', landmark: '' });
   const [savingProfile, setSavingProfile] = useState(false);
+  const [loginMethod, setLoginMethod] = useState<LoginMethod>('PHONE');
 
   const [profileData, setProfileData] = useState({
     name: 'User',
@@ -45,15 +50,24 @@ export default function ProfileScreen({ navigation }: any) {
     abhaId: 'Not linked',
     uhid: 'Generating...',
   });
-  
+
   const [editForm, setEditForm] = useState(profileData);
   const [userRole, setUserRole] = useState('PATIENT');
 
   const applyUserToState = (u: any) => {
+    const rawPhone = u?.phone && !String(u.phone).includes('@') ? String(u.phone) : '';
+    const rawEmail = u?.email ? String(u.email) : (u?.phone && String(u.phone).includes('@') ? String(u.phone) : '');
+
+    let method: LoginMethod = 'PHONE';
+    if (u?.googleId) method = 'GOOGLE';
+    else if (rawEmail && !rawPhone) method = 'EMAIL';
+    else if (rawEmail && u?.password) method = 'EMAIL';
+    setLoginMethod(method);
+
     const next = {
       name: u.name || 'User',
-      phone: u.phone || '',
-      email: u.email || '',
+      phone: rawPhone,
+      email: rawEmail,
       bloodType: u.bloodType || 'Not set',
       allergies: u.allergies || 'None',
       weight: u.weight || 'Not set',
@@ -134,9 +148,19 @@ export default function ProfileScreen({ navigation }: any) {
     }
   };
 
-  const showModal = (title: string, message: string) => {
-    setModalData({ title, message });
-    setModalVisible(true);
+  const openEditModal = () => {
+    setEditForm(profileData);
+    setEditModalVisible(true);
+  };
+
+  const closeEditModal = () => {
+    Keyboard.dismiss();
+    setEditModalVisible(false);
+  };
+
+  const closeAddressesModal = () => {
+    Keyboard.dismiss();
+    setAddressesModalVisible(false);
   };
 
   const handleSaveProfile = async () => {
@@ -145,9 +169,16 @@ export default function ProfileScreen({ navigation }: any) {
       Alert.alert('Name Required', 'Please enter your full name.');
       return;
     }
+
     const cleanPhone = (editForm.phone || '').replace(/\s+/g, ' ').trim();
+    const cleanEmail = (editForm.email || '').trim().toLowerCase();
+
     if (cleanPhone && cleanPhone.includes('@')) {
-      Alert.alert('Invalid Phone', 'Please enter a valid mobile number (without email).');
+      Alert.alert('Invalid Phone Number', 'Please enter only digits in the Phone Number field.');
+      return;
+    }
+    if (cleanEmail && !cleanEmail.includes('@')) {
+      Alert.alert('Invalid Email', 'Please enter a valid email address.');
       return;
     }
 
@@ -160,8 +191,12 @@ export default function ProfileScreen({ navigation }: any) {
       if (token) {
         const payload: any = {
           name: trimmedName,
-          phone: cleanPhone && cleanPhone !== 'Not added' ? cleanPhone : null,
+          phone: cleanPhone || null,
         };
+        if (loginMethod !== 'GOOGLE') {
+          payload.email = cleanEmail || null;
+        }
+
         if (userRole === 'NURSE') {
           payload.incRegistrationNumber = editForm.license === 'Pending Verification' ? null : editForm.license;
           payload.skills = editForm.education;
@@ -187,7 +222,7 @@ export default function ProfileScreen({ navigation }: any) {
           const merged = { ...data.user, token };
           await AsyncStorage.setItem('user', JSON.stringify(merged));
           applyUserToState(merged);
-          setEditModalVisible(false);
+          closeEditModal();
           Alert.alert('Saved', 'Your profile changes have been saved to your account.');
           setSavingProfile(false);
           return;
@@ -197,11 +232,11 @@ export default function ProfileScreen({ navigation }: any) {
         return;
       }
 
-      setProfileData({ ...editForm, name: trimmedName, phone: cleanPhone });
+      setProfileData({ ...editForm, name: trimmedName, phone: cleanPhone, email: cleanEmail });
       if (u) {
-        await AsyncStorage.setItem('user', JSON.stringify({ ...u, name: trimmedName, phone: cleanPhone }));
+        await AsyncStorage.setItem('user', JSON.stringify({ ...u, name: trimmedName, phone: cleanPhone, email: cleanEmail }));
       }
-      setEditModalVisible(false);
+      closeEditModal();
     } catch {
       Alert.alert('Error', 'Could not save profile changes. Please try again.');
     } finally {
@@ -245,15 +280,42 @@ export default function ProfileScreen({ navigation }: any) {
       setAddresses((prev) => prev.filter((a) => a.id !== id));
     } catch {}
   };
+
   const handleLogout = async () => {
     await AsyncStorage.clear();
     navigation.replace('Auth');
   };
 
+  const renderPrimaryContact = () => {
+    if (loginMethod === 'GOOGLE' || loginMethod === 'EMAIL') {
+      return (
+        <View style={{ alignItems: 'center', marginBottom: 14 }}>
+          <View style={styles.contactPill}>
+            <Ionicons name={loginMethod === 'GOOGLE' ? 'logo-google' : 'mail-outline'} size={14} color="#1d4ed8" />
+            <Text style={styles.contactPillText}>{profileData.email || 'Email not set'}</Text>
+          </View>
+          <Text style={styles.secondaryContactText}>
+            {profileData.phone ? `Phone: ${profileData.phone}` : 'Phone: Not added (tap pencil to add)'}
+          </Text>
+        </View>
+      );
+    }
+    return (
+      <View style={{ alignItems: 'center', marginBottom: 14 }}>
+        <View style={styles.contactPill}>
+          <Ionicons name="call-outline" size={14} color="#1d4ed8" />
+          <Text style={styles.contactPillText}>{profileData.phone || 'Phone not added'}</Text>
+        </View>
+        <Text style={styles.secondaryContactText}>
+          {profileData.email ? `Email: ${profileData.email}` : 'Email: Not added (tap pencil to add)'}
+        </Text>
+      </View>
+    );
+  };
+
   return (
     <SafeAreaView style={styles.safeArea}>
       <ScrollView style={styles.scrollView} contentContainerStyle={styles.scrollContent}>
-        
         <View style={styles.header}>
           <TouchableOpacity onPress={() => navigation.goBack()} style={styles.backBtn}>
             <Ionicons name="arrow-back" size={24} color="#0f172a" />
@@ -268,37 +330,35 @@ export default function ProfileScreen({ navigation }: any) {
               {profileImage ? (
                 <Image source={{ uri: profileImage }} style={{ width: '100%', height: '100%', borderRadius: 40 }} />
               ) : (
-                <Text style={styles.avatarText}>{profileData.name.charAt(0)}</Text>
+                <Text style={styles.avatarText}>{profileData.name.charAt(0).toUpperCase()}</Text>
               )}
             </View>
-            <TouchableOpacity 
-              style={styles.editAvatarBtn}
-              onPress={pickImage}
-            >
+            <TouchableOpacity style={styles.editAvatarBtn} onPress={pickImage}>
               <Ionicons name="camera" size={16} color="#fff" />
             </TouchableOpacity>
           </View>
-          
+
           <View style={styles.nameRow}>
             <Text style={styles.userName}>{profileData.name}</Text>
-            <TouchableOpacity 
-              onPress={() => { setEditForm(profileData); setEditModalVisible(true); }}
-              style={{ marginLeft: 8 }}
-            >
+            <TouchableOpacity onPress={openEditModal} style={{ marginLeft: 8, padding: 4 }}>
               <Ionicons name="pencil" size={20} color="#1d4ed8" />
             </TouchableOpacity>
           </View>
-          <Text style={styles.userPhone}>{profileData.phone || profileData.email || 'Not added'}</Text>
+
+          {renderPrimaryContact()}
+
           <View style={styles.uhidBadge}>
             <Text style={styles.uhidText}>UHID: {profileData.uhid}</Text>
           </View>
         </View>
 
         <View style={styles.section}>
-          <View style={{flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16}}>
-            <Text style={[styles.sectionTitle, {marginBottom: 0}]}>{userRole === 'NURSE' ? 'Professional Details' : 'Medical History'}</Text>
-            <TouchableOpacity onPress={() => { setEditForm(profileData); setEditModalVisible(true); }}>
-              <Text style={{color: '#1d4ed8', fontWeight: '700'}}>Edit</Text>
+          <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
+            <Text style={[styles.sectionTitle, { marginBottom: 0 }]}>
+              {userRole === 'NURSE' ? 'Professional Details' : 'Medical History'}
+            </Text>
+            <TouchableOpacity onPress={openEditModal}>
+              <Text style={{ color: '#1d4ed8', fontWeight: '700' }}>Edit</Text>
             </TouchableOpacity>
           </View>
           {userRole === 'NURSE' ? (
@@ -307,7 +367,7 @@ export default function ProfileScreen({ navigation }: any) {
                 <Ionicons name="medical" size={24} color="#0f766e" />
                 <Text style={[styles.medicalTitle, { color: '#0f766e' }]}>Professional Details</Text>
               </View>
-              
+
               <View style={styles.medicalRow}>
                 <View style={styles.medicalItem}>
                   <Text style={styles.medicalLabel}>License #</Text>
@@ -336,7 +396,7 @@ export default function ProfileScreen({ navigation }: any) {
                 <Ionicons name="medical" size={24} color="#ef4444" />
                 <Text style={styles.medicalTitle}>Medical Details</Text>
               </View>
-              
+
               <View style={styles.medicalRow}>
                 <View style={styles.medicalItem}>
                   <Text style={styles.medicalLabel}>Blood Type</Text>
@@ -364,7 +424,7 @@ export default function ProfileScreen({ navigation }: any) {
 
         <View style={styles.section}>
           <Text style={styles.sectionTitle}>Account</Text>
-          
+
           <TouchableOpacity style={styles.menuItem} onPress={() => navigation.navigate('BookingHistory')}>
             <View style={styles.menuItemLeft}>
               <View style={[styles.iconBox, { backgroundColor: '#e0e7ff' }]}>
@@ -375,9 +435,12 @@ export default function ProfileScreen({ navigation }: any) {
             <Ionicons name="chevron-forward" size={20} color="#cbd5e1" />
           </TouchableOpacity>
 
-          <TouchableOpacity 
+          <TouchableOpacity
             style={styles.menuItem}
-            onPress={() => { fetchAddresses(); setAddressesModalVisible(true); }}
+            onPress={() => {
+              fetchAddresses();
+              setAddressesModalVisible(true);
+            }}
           >
             <View style={styles.menuItemLeft}>
               <View style={[styles.iconBox, { backgroundColor: '#fce7f3' }]}>
@@ -413,23 +476,21 @@ export default function ProfileScreen({ navigation }: any) {
 
         <View style={styles.section}>
           <Text style={styles.sectionTitle}>Support</Text>
-          
-          <TouchableOpacity 
+
+          <TouchableOpacity
             style={styles.menuItem}
             onPress={() => Linking.openURL('https://nursegohealthcarecompany.com')}
           >
             <View style={styles.menuItemLeft}>
               <View style={[styles.iconBox, { backgroundColor: '#dcfce7' }]}>
-                <Ionicons name="help-buoy-outline" size={20} color="#16a34a" />
+                <Ionicons name="globe-outline" size={20} color="#16a34a" />
               </View>
               <Text style={styles.menuItemText}>NurseGo Support</Text>
             </View>
             <Ionicons name="chevron-forward" size={20} color="#cbd5e1" />
           </TouchableOpacity>
-          <TouchableOpacity 
-            style={styles.menuItem}
-            onPress={() => navigation.navigate('Terms')}
-          >
+
+          <TouchableOpacity style={styles.menuItem} onPress={() => navigation.navigate('Terms')}>
             <View style={styles.menuItemLeft}>
               <View style={[styles.iconBox, { backgroundColor: '#e0f2fe' }]}>
                 <Ionicons name="document-text-outline" size={20} color="#0284c7" />
@@ -438,10 +499,8 @@ export default function ProfileScreen({ navigation }: any) {
             </View>
             <Ionicons name="chevron-forward" size={20} color="#cbd5e1" />
           </TouchableOpacity>
-          <TouchableOpacity 
-            style={styles.menuItem}
-            onPress={() => navigation.navigate('Policies')}
-          >
+
+          <TouchableOpacity style={styles.menuItem} onPress={() => navigation.navigate('Policies')}>
             <View style={styles.menuItemLeft}>
               <View style={[styles.iconBox, { backgroundColor: '#f3e8ff' }]}>
                 <Ionicons name="shield-checkmark-outline" size={20} color="#9333ea" />
@@ -456,116 +515,275 @@ export default function ProfileScreen({ navigation }: any) {
           <Ionicons name="log-out-outline" size={20} color="#ef4444" style={{ marginRight: 8 }} />
           <Text style={styles.logoutText}>Log Out</Text>
         </TouchableOpacity>
-
       </ScrollView>
 
-      <FeatureUnavailableModal 
-        visible={modalVisible} 
-        onClose={() => setModalVisible(false)} 
+      <FeatureUnavailableModal
+        visible={modalVisible}
+        onClose={() => setModalVisible(false)}
         title={modalData.title}
         message={modalData.message}
       />
 
-      {/* Edit Profile Modal */}
-      <Modal visible={editModalVisible} animationType="slide" transparent={true} onRequestClose={() => setEditModalVisible(false)}>
-        <View style={[styles.modalOverlay, { paddingBottom: keyboardHeight, paddingTop: Math.max(insets.top + 12, 24) }]}>
-          <View style={[styles.modalContent, { maxHeight: Dimensions.get('window').height - keyboardHeight - Math.max(insets.top + 20, 32), paddingBottom: Math.max(insets.bottom, 20) }]}>
-            <View style={styles.modalHeader}>
+      {/* Full-Screen Glitch-Free Edit Profile Modal */}
+      <Modal
+        visible={editModalVisible}
+        animationType="fade"
+        transparent={false}
+        statusBarTranslucent={false}
+        onRequestClose={closeEditModal}
+      >
+        <SafeAreaView style={{ flex: 1, backgroundColor: '#ffffff' }}>
+          <KeyboardAvoidingView
+            style={{ flex: 1 }}
+            behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+          >
+            <View style={[styles.fullModalHeader, { paddingTop: Math.max(insets.top * 0.25, 12) }]}>
+              <TouchableOpacity onPress={closeEditModal} style={styles.modalBackCircle}>
+                <Ionicons name="arrow-back" size={22} color="#0f172a" />
+              </TouchableOpacity>
               <Text style={styles.modalTitle}>Edit Profile</Text>
-              <TouchableOpacity onPress={() => { Keyboard.dismiss(); setEditModalVisible(false); }}>
-                <Ionicons name="close" size={24} color="#64748b" />
+              <TouchableOpacity onPress={closeEditModal} style={styles.modalBackCircle}>
+                <Ionicons name="close" size={22} color="#64748b" />
               </TouchableOpacity>
             </View>
 
             <ScrollView
-              showsVerticalScrollIndicator={true}
+              style={{ flex: 1 }}
+              contentContainerStyle={{ paddingHorizontal: 20, paddingTop: 16, paddingBottom: 28 }}
               keyboardShouldPersistTaps="handled"
-              style={{ flexShrink: 1 }}
-              contentContainerStyle={{ paddingBottom: 12 }}
+              showsVerticalScrollIndicator={true}
             >
-              <Text style={[styles.inputLabel, { marginTop: 0 }]}>Full Name *</Text>
-              <TextInput
-                style={styles.input}
-                placeholder="Enter your full name"
-                placeholderTextColor="#64748b"
-                value={editForm.name}
-                onChangeText={(text) => setEditForm({ ...editForm, name: text })}
-              />
+              {/* Basic Name Section */}
+              <View style={styles.editGroupCard}>
+                <Text style={styles.groupHeading}>Personal Identity</Text>
+                <Text style={[styles.inputLabel, { marginTop: 4 }]}>Full Name *</Text>
+                <TextInput
+                  style={styles.input}
+                  placeholder="Enter your full name"
+                  placeholderTextColor="#64748b"
+                  value={editForm.name}
+                  onChangeText={(text) => setEditForm({ ...editForm, name: text })}
+                />
+              </View>
 
-              <Text style={styles.inputLabel}>Phone Number</Text>
-              <TextInput
-                style={styles.input}
-                placeholder="10-digit mobile number"
-                placeholderTextColor="#64748b"
-                keyboardType="phone-pad"
-                value={editForm.phone}
-                onChangeText={(text) => setEditForm({ ...editForm, phone: text })}
-              />
+              {/* Separate Login-Method Contact Sections */}
+              {loginMethod === 'GOOGLE' || loginMethod === 'EMAIL' ? (
+                <View style={styles.editGroupCard}>
+                  <View style={styles.loginBadgeRow}>
+                    <Ionicons
+                      name={loginMethod === 'GOOGLE' ? 'logo-google' : 'mail'}
+                      size={16}
+                      color="#1d4ed8"
+                    />
+                    <Text style={styles.loginBadgeText}>
+                      {loginMethod === 'GOOGLE' ? 'Logged in via Google' : 'Logged in via Email'}
+                    </Text>
+                  </View>
 
-              {userRole === 'NURSE' ? (
-                <>
-                  <Text style={styles.sectionTitle}>Professional Details</Text>
-                  <Text style={styles.inputLabel}>Medical License #</Text>
-                  <TextInput style={styles.input} placeholder="License #" placeholderTextColor="#64748b" value={editForm.license} onChangeText={(text) => setEditForm({...editForm, license: text})} />
+                  <Text style={styles.inputLabel}>
+                    Email Address {loginMethod === 'GOOGLE' ? '(Linked Google Account)' : '*'}
+                  </Text>
+                  <TextInput
+                    style={[styles.input, loginMethod === 'GOOGLE' && styles.readOnlyInput]}
+                    placeholder="your@email.com"
+                    placeholderTextColor="#64748b"
+                    keyboardType="email-address"
+                    autoCapitalize="none"
+                    editable={loginMethod !== 'GOOGLE'}
+                    value={editForm.email}
+                    onChangeText={(text) => setEditForm({ ...editForm, email: text })}
+                  />
 
-                  <Text style={styles.inputLabel}>Highest Education</Text>
-                  <TextInput style={styles.input} placeholder="Degree / Diploma" placeholderTextColor="#64748b" value={editForm.education} onChangeText={(text) => setEditForm({...editForm, education: text})} />
-
-                  <Text style={styles.inputLabel}>Years of Experience</Text>
-                  <TextInput style={styles.input} placeholder="Years" placeholderTextColor="#64748b" value={editForm.experience} onChangeText={(text) => setEditForm({...editForm, experience: text})} />
-                  
-                  <Text style={styles.inputLabel}>Working Availability</Text>
-                  <TextInput style={styles.input} placeholder="e.g. 9 AM - 9 PM" placeholderTextColor="#64748b" value={editForm.availability} onChangeText={(text) => setEditForm({...editForm, availability: text})} />
-                </>
+                  <Text style={styles.inputLabel}>Mobile Phone Number (Optional)</Text>
+                  <TextInput
+                    style={styles.input}
+                    placeholder="Add 10-digit mobile number"
+                    placeholderTextColor="#64748b"
+                    keyboardType="phone-pad"
+                    value={editForm.phone}
+                    onChangeText={(text) => setEditForm({ ...editForm, phone: text })}
+                  />
+                </View>
               ) : (
-                <>
-                  <Text style={[styles.sectionTitle, { marginTop: 20, marginBottom: 4 }]}>Medical Details</Text>
-                  <Text style={styles.inputLabel}>Blood Type</Text>
-                  <TextInput style={styles.input} placeholder="e.g. O+" placeholderTextColor="#64748b" value={editForm.bloodType} onChangeText={(text) => setEditForm({...editForm, bloodType: text})} />
+                <View style={styles.editGroupCard}>
+                  <View style={styles.loginBadgeRow}>
+                    <Ionicons name="call" size={16} color="#0f766e" />
+                    <Text style={[styles.loginBadgeText, { color: '#0f766e' }]}>
+                      Logged in via Mobile OTP
+                    </Text>
+                  </View>
 
-                  <Text style={styles.inputLabel}>Allergies</Text>
-                  <TextInput style={styles.input} placeholder="Any allergies" placeholderTextColor="#64748b" value={editForm.allergies} onChangeText={(text) => setEditForm({...editForm, allergies: text})} />
+                  <Text style={styles.inputLabel}>Phone Number</Text>
+                  <TextInput
+                    style={styles.input}
+                    placeholder="10-digit mobile number"
+                    placeholderTextColor="#64748b"
+                    keyboardType="phone-pad"
+                    value={editForm.phone}
+                    onChangeText={(text) => setEditForm({ ...editForm, phone: text })}
+                  />
 
-                  <Text style={styles.inputLabel}>Weight</Text>
-                  <TextInput style={styles.input} placeholder="e.g. 68 kg" placeholderTextColor="#64748b" value={editForm.weight} onChangeText={(text) => setEditForm({...editForm, weight: text})} />
-
-                  <Text style={styles.inputLabel}>ABHA ID (Ayushman Bharat)</Text>
-                  <TextInput style={styles.input} placeholderTextColor="#64748b" value={editForm.abhaId} onChangeText={(text) => setEditForm({...editForm, abhaId: text})} placeholder="ABHA-XXXX-XXXX-XXXX" />
-                </>
+                  <Text style={styles.inputLabel}>Email Address (Optional)</Text>
+                  <TextInput
+                    style={styles.input}
+                    placeholder="Add email address for receipts"
+                    placeholderTextColor="#64748b"
+                    keyboardType="email-address"
+                    autoCapitalize="none"
+                    value={editForm.email}
+                    onChangeText={(text) => setEditForm({ ...editForm, email: text })}
+                  />
+                </View>
               )}
+
+              {/* Role-Specific Medical / Professional Section */}
+              <View style={styles.editGroupCard}>
+                {userRole === 'NURSE' ? (
+                  <>
+                    <Text style={styles.groupHeading}>Professional Details</Text>
+                    <Text style={[styles.inputLabel, { marginTop: 4 }]}>Medical License #</Text>
+                    <TextInput
+                      style={styles.input}
+                      placeholder="License #"
+                      placeholderTextColor="#64748b"
+                      value={editForm.license}
+                      onChangeText={(text) => setEditForm({ ...editForm, license: text })}
+                    />
+
+                    <Text style={styles.inputLabel}>Highest Education</Text>
+                    <TextInput
+                      style={styles.input}
+                      placeholder="Degree / Diploma"
+                      placeholderTextColor="#64748b"
+                      value={editForm.education}
+                      onChangeText={(text) => setEditForm({ ...editForm, education: text })}
+                    />
+
+                    <Text style={styles.inputLabel}>Years of Experience</Text>
+                    <TextInput
+                      style={styles.input}
+                      placeholder="Years"
+                      placeholderTextColor="#64748b"
+                      keyboardType="numeric"
+                      value={editForm.experience}
+                      onChangeText={(text) => setEditForm({ ...editForm, experience: text })}
+                    />
+
+                    <Text style={styles.inputLabel}>Working Availability</Text>
+                    <TextInput
+                      style={styles.input}
+                      placeholder="e.g. 9 AM - 9 PM"
+                      placeholderTextColor="#64748b"
+                      value={editForm.availability}
+                      onChangeText={(text) => setEditForm({ ...editForm, availability: text })}
+                    />
+                  </>
+                ) : (
+                  <>
+                    <Text style={styles.groupHeading}>Medical Details</Text>
+                    <Text style={[styles.inputLabel, { marginTop: 4 }]}>Blood Type</Text>
+                    <TextInput
+                      style={styles.input}
+                      placeholder="e.g. O+"
+                      placeholderTextColor="#64748b"
+                      value={editForm.bloodType}
+                      onChangeText={(text) => setEditForm({ ...editForm, bloodType: text })}
+                    />
+
+                    <Text style={styles.inputLabel}>Allergies</Text>
+                    <TextInput
+                      style={styles.input}
+                      placeholder="Any allergies"
+                      placeholderTextColor="#64748b"
+                      value={editForm.allergies}
+                      onChangeText={(text) => setEditForm({ ...editForm, allergies: text })}
+                    />
+
+                    <Text style={styles.inputLabel}>Weight</Text>
+                    <TextInput
+                      style={styles.input}
+                      placeholder="e.g. 68 kg"
+                      placeholderTextColor="#64748b"
+                      value={editForm.weight}
+                      onChangeText={(text) => setEditForm({ ...editForm, weight: text })}
+                    />
+
+                    <Text style={styles.inputLabel}>ABHA ID (Ayushman Bharat)</Text>
+                    <TextInput
+                      style={styles.input}
+                      placeholder="ABHA-XXXX-XXXX-XXXX"
+                      placeholderTextColor="#64748b"
+                      value={editForm.abhaId}
+                      onChangeText={(text) => setEditForm({ ...editForm, abhaId: text })}
+                    />
+                  </>
+                )}
+              </View>
             </ScrollView>
 
-            <TouchableOpacity style={[styles.saveBtn, { marginTop: 14 }]} onPress={handleSaveProfile} disabled={savingProfile}>
-              <Text style={styles.saveBtnText}>{savingProfile ? 'Saving...' : 'Save Changes'}</Text>
-            </TouchableOpacity>
-          </View>
-        </View>
+            <View style={[styles.fullModalFooter, { paddingBottom: Math.max(insets.bottom, 16) }]}>
+              <TouchableOpacity style={styles.saveBtn} onPress={handleSaveProfile} disabled={savingProfile}>
+                <Text style={styles.saveBtnText}>{savingProfile ? 'Saving...' : 'Save Changes'}</Text>
+              </TouchableOpacity>
+            </View>
+          </KeyboardAvoidingView>
+        </SafeAreaView>
       </Modal>
 
-      {/* Saved Addresses Modal */}
-      <Modal visible={addressesModalVisible} animationType="slide" transparent={true} onRequestClose={() => setAddressesModalVisible(false)}>
-        <View style={[styles.modalOverlay, { paddingBottom: keyboardHeight, paddingTop: Math.max(insets.top + 12, 24) }]}>
-          <View style={[styles.modalContent, { maxHeight: Dimensions.get('window').height - keyboardHeight - Math.max(insets.top + 20, 32), paddingBottom: Math.max(insets.bottom, 20) }]}>
-            <View style={styles.modalHeader}>
+      {/* Full-Screen Saved Addresses Modal */}
+      <Modal
+        visible={addressesModalVisible}
+        animationType="fade"
+        transparent={false}
+        statusBarTranslucent={false}
+        onRequestClose={closeAddressesModal}
+      >
+        <SafeAreaView style={{ flex: 1, backgroundColor: '#ffffff' }}>
+          <KeyboardAvoidingView
+            style={{ flex: 1 }}
+            behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+          >
+            <View style={[styles.fullModalHeader, { paddingTop: Math.max(insets.top * 0.25, 12) }]}>
+              <TouchableOpacity onPress={closeAddressesModal} style={styles.modalBackCircle}>
+                <Ionicons name="arrow-back" size={22} color="#0f172a" />
+              </TouchableOpacity>
               <Text style={styles.modalTitle}>Saved Addresses</Text>
-              <TouchableOpacity onPress={() => { Keyboard.dismiss(); setAddressesModalVisible(false); }}>
-                <Ionicons name="close" size={24} color="#64748b" />
+              <TouchableOpacity onPress={closeAddressesModal} style={styles.modalBackCircle}>
+                <Ionicons name="close" size={22} color="#64748b" />
               </TouchableOpacity>
             </View>
 
-            <ScrollView keyboardShouldPersistTaps="handled" style={{ flexShrink: 1 }}>
+            <ScrollView
+              style={{ flex: 1 }}
+              contentContainerStyle={{ paddingHorizontal: 20, paddingTop: 16, paddingBottom: 24 }}
+              keyboardShouldPersistTaps="handled"
+            >
               {addresses.length === 0 ? (
                 <Text style={{ color: '#64748b', textAlign: 'center', paddingVertical: 16 }}>
                   No saved addresses yet. Add one below for faster bookings.
                 </Text>
               ) : (
                 addresses.map((addr) => (
-                  <View key={addr.id} style={{ flexDirection: 'row', alignItems: 'center', backgroundColor: '#f8fafc', padding: 12, borderRadius: 12, marginBottom: 8, borderWidth: 1, borderColor: '#e2e8f0' }}>
+                  <View
+                    key={addr.id}
+                    style={{
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      backgroundColor: '#f8fafc',
+                      padding: 12,
+                      borderRadius: 12,
+                      marginBottom: 8,
+                      borderWidth: 1,
+                      borderColor: '#e2e8f0',
+                    }}
+                  >
                     <Ionicons name="location" size={18} color="#1d4ed8" />
                     <View style={{ flex: 1, marginLeft: 10 }}>
                       <Text style={{ fontWeight: '700', color: '#0f172a' }}>{addr.label}</Text>
                       <Text style={{ fontSize: 13, color: '#475569' }}>{addr.addressLine}</Text>
-                      {addr.landmark ? <Text style={{ fontSize: 12, color: '#94a3b8' }}>Landmark: {addr.landmark}</Text> : null}
+                      {addr.landmark ? (
+                        <Text style={{ fontSize: 12, color: '#94a3b8' }}>Landmark: {addr.landmark}</Text>
+                      ) : null}
                     </View>
                     <TouchableOpacity onPress={() => handleDeleteAddress(addr.id)}>
                       <Ionicons name="trash-outline" size={18} color="#ef4444" />
@@ -574,40 +792,51 @@ export default function ProfileScreen({ navigation }: any) {
                 ))
               )}
 
-              <Text style={styles.inputLabel}>Add New Address</Text>
-              <View style={{ flexDirection: 'row', gap: 8, marginBottom: 8 }}>
-                {['Home', 'Work', 'Parents'].map((lbl) => (
-                  <TouchableOpacity
-                    key={lbl}
-                    onPress={() => setNewAddress({ ...newAddress, label: lbl })}
-                    style={{ paddingHorizontal: 12, paddingVertical: 6, borderRadius: 16, backgroundColor: newAddress.label === lbl ? '#1d4ed8' : '#f1f5f9' }}
-                  >
-                    <Text style={{ fontSize: 12, fontWeight: '700', color: newAddress.label === lbl ? '#fff' : '#475569' }}>{lbl}</Text>
-                  </TouchableOpacity>
-                ))}
+              <View style={[styles.editGroupCard, { marginTop: 12 }]}>
+                <Text style={styles.groupHeading}>Add New Address</Text>
+                <View style={{ flexDirection: 'row', gap: 8, marginBottom: 10 }}>
+                  {['Home', 'Work', 'Parents'].map((lbl) => (
+                    <TouchableOpacity
+                      key={lbl}
+                      onPress={() => setNewAddress({ ...newAddress, label: lbl })}
+                      style={{
+                        paddingHorizontal: 14,
+                        paddingVertical: 7,
+                        borderRadius: 16,
+                        backgroundColor: newAddress.label === lbl ? '#1d4ed8' : '#f1f5f9',
+                      }}
+                    >
+                      <Text style={{ fontSize: 12, fontWeight: '700', color: newAddress.label === lbl ? '#fff' : '#475569' }}>
+                        {lbl}
+                      </Text>
+                    </TouchableOpacity>
+                  ))}
+                </View>
+                <TextInput
+                  style={[styles.input, { marginBottom: 10 }]}
+                  placeholder="House No, Street, Sector, City *"
+                  placeholderTextColor="#64748b"
+                  value={newAddress.addressLine}
+                  onChangeText={(t) => setNewAddress({ ...newAddress, addressLine: t })}
+                />
+                <TextInput
+                  style={styles.input}
+                  placeholder="Landmark (Optional)"
+                  placeholderTextColor="#64748b"
+                  value={newAddress.landmark}
+                  onChangeText={(t) => setNewAddress({ ...newAddress, landmark: t })}
+                />
               </View>
-              <TextInput
-                style={[styles.input, { marginBottom: 8 }]}
-                placeholder="House No, Street, Sector, City *"
-                placeholderTextColor="#64748b"
-                value={newAddress.addressLine}
-                onChangeText={(t) => setNewAddress({ ...newAddress, addressLine: t })}
-              />
-              <TextInput
-                style={styles.input}
-                placeholder="Landmark (Optional)"
-                placeholderTextColor="#64748b"
-                value={newAddress.landmark}
-                onChangeText={(t) => setNewAddress({ ...newAddress, landmark: t })}
-              />
             </ScrollView>
-            <TouchableOpacity style={[styles.saveBtn, { marginTop: 14 }]} onPress={handleSaveNewAddress}>
-              <Text style={styles.saveBtnText}>Save Address</Text>
-            </TouchableOpacity>
-          </View>
-        </View>
-      </Modal>
 
+            <View style={[styles.fullModalFooter, { paddingBottom: Math.max(insets.bottom, 16) }]}>
+              <TouchableOpacity style={styles.saveBtn} onPress={handleSaveNewAddress}>
+                <Text style={styles.saveBtnText}>Save Address</Text>
+              </TouchableOpacity>
+            </View>
+          </KeyboardAvoidingView>
+        </SafeAreaView>
+      </Modal>
     </SafeAreaView>
   );
 }
@@ -616,26 +845,28 @@ const styles = StyleSheet.create({
   safeArea: { flex: 1, backgroundColor: '#f8fafc' },
   scrollView: { flex: 1 },
   scrollContent: { padding: 24, maxWidth: 600, width: '100%', alignSelf: 'center', paddingBottom: 60 },
-  
+
   header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 32 },
   backBtn: { width: 40, height: 40, borderRadius: 20, backgroundColor: '#fff', alignItems: 'center', justifyContent: 'center', shadowColor: '#000', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.05, shadowRadius: 4, elevation: 2 },
   headerTitle: { fontSize: 20, fontWeight: '800', color: '#0f172a' },
-  
+
   profileCard: { backgroundColor: '#fff', borderRadius: 24, padding: 24, alignItems: 'center', marginBottom: 32, shadowColor: '#000', shadowOffset: { width: 0, height: 10 }, shadowOpacity: 0.05, shadowRadius: 20, elevation: 5 },
   avatarWrapper: { position: 'relative', marginBottom: 16 },
   avatarContainer: { width: 80, height: 80, borderRadius: 40, backgroundColor: '#1d4ed8', alignItems: 'center', justifyContent: 'center', borderWidth: 4, borderColor: '#eff6ff' },
   avatarText: { fontSize: 32, fontWeight: '900', color: '#fff' },
   editAvatarBtn: { position: 'absolute', bottom: 0, right: 0, backgroundColor: '#1d4ed8', width: 28, height: 28, borderRadius: 14, alignItems: 'center', justifyContent: 'center', borderWidth: 2, borderColor: '#fff' },
-  nameRow: { flexDirection: 'row', alignItems: 'center', marginBottom: 4 },
+  nameRow: { flexDirection: 'row', alignItems: 'center', marginBottom: 8 },
   userName: { fontSize: 24, fontWeight: '900', color: '#0f172a' },
-  userPhone: { fontSize: 16, color: '#64748b', fontWeight: '500', marginBottom: 16 },
-  
+  contactPill: { flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: '#eff6ff', paddingHorizontal: 12, paddingVertical: 6, borderRadius: 20, marginBottom: 6 },
+  contactPillText: { fontSize: 14, fontWeight: '700', color: '#1e3a8a' },
+  secondaryContactText: { fontSize: 13, color: '#64748b', fontWeight: '500' },
+
   uhidBadge: { backgroundColor: '#f1f5f9', paddingHorizontal: 16, paddingVertical: 8, borderRadius: 12 },
   uhidText: { color: '#475569', fontWeight: '800', fontSize: 14, letterSpacing: 1 },
 
   section: { marginBottom: 32 },
   sectionTitle: { fontSize: 18, fontWeight: '800', color: '#0f172a', marginBottom: 16 },
-  
+
   medicalGrid: { flexDirection: 'row', gap: 12 },
   medicalBox: { flex: 1, backgroundColor: '#fff', padding: 16, borderRadius: 16, alignItems: 'center', shadowColor: '#000', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.02, shadowRadius: 8, elevation: 1 },
   medicalLabel: { fontSize: 13, color: '#64748b', fontWeight: '500', marginBottom: 4 },
@@ -647,45 +878,76 @@ const styles = StyleSheet.create({
   menuItemText: { fontSize: 16, fontWeight: '600', color: '#334155' },
 
   logoutButton: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', backgroundColor: '#fee2e2', padding: 16, borderRadius: 16, marginTop: 16 },
-  logoutText: {
-    color: '#ef4444',
-    fontSize: 16,
-    fontWeight: '600'
-  },
-  medicalCard: {
-    backgroundColor: '#f0fdf4',
-    borderRadius: 16,
-    padding: 16,
-    marginBottom: 20,
-    borderWidth: 1,
-    borderColor: '#dcfce7'
-  },
-  medicalHeader: {
+  logoutText: { color: '#ef4444', fontSize: 16, fontWeight: '600' },
+  medicalCard: { backgroundColor: '#f0fdf4', borderRadius: 16, padding: 16, marginBottom: 20, borderWidth: 1, borderColor: '#dcfce7' },
+  medicalHeader: { flexDirection: 'row', alignItems: 'center', marginBottom: 16 },
+  medicalTitle: { fontSize: 18, fontWeight: '700', color: '#0f766e', marginLeft: 8 },
+  medicalRow: { flexDirection: 'row', justifyContent: 'space-between', marginBottom: 12 },
+  medicalItem: { flex: 1 },
+
+  fullModalHeader: {
     flexDirection: 'row',
     alignItems: 'center',
-    marginBottom: 16
-  },
-  medicalTitle: {
-    fontSize: 18,
-    fontWeight: '700',
-    color: '#0f766e',
-    marginLeft: 8
-  },
-  medicalRow: {
-    flexDirection: 'row',
     justifyContent: 'space-between',
-    marginBottom: 12
+    paddingHorizontal: 16,
+    paddingBottom: 14,
+    backgroundColor: '#ffffff',
+    borderBottomWidth: 1,
+    borderBottomColor: '#e2e8f0',
   },
-  medicalItem: {
-    flex: 1
+  modalBackCircle: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    backgroundColor: '#f1f5f9',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
-
-  modalOverlay: { flex: 1, backgroundColor: 'rgba(15,23,42,0.6)', justifyContent: 'flex-end' },
-  modalContent: { backgroundColor: '#fff', borderTopLeftRadius: 32, borderTopRightRadius: 32, padding: 24, paddingBottom: Platform.OS === 'ios' ? 40 : 24 },
-  modalHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 24 },
-  modalTitle: { fontSize: 20, fontWeight: '800', color: '#0f172a' },
-  inputLabel: { fontSize: 13, fontWeight: '700', color: '#64748b', marginBottom: 8, marginTop: 16 },
-  input: { backgroundColor: '#f8fafc', paddingHorizontal: 16, paddingVertical: 14, borderRadius: 12, borderWidth: 1, borderColor: '#e2e8f0', fontSize: 15, fontWeight: '500', color: '#0f172a' },
-  saveBtn: { backgroundColor: '#1d4ed8', paddingVertical: 18, borderRadius: 16, alignItems: 'center', marginTop: 24 },
-  saveBtnText: { color: '#fff', fontSize: 16, fontWeight: '800' }
+  modalTitle: { fontSize: 19, fontWeight: '800', color: '#0f172a' },
+  editGroupCard: {
+    backgroundColor: '#f8fafc',
+    borderRadius: 18,
+    padding: 16,
+    marginBottom: 16,
+    borderWidth: 1,
+    borderColor: '#e2e8f0',
+  },
+  groupHeading: { fontSize: 15, fontWeight: '800', color: '#0f172a', marginBottom: 10 },
+  loginBadgeRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: '#eff6ff',
+    alignSelf: 'flex-start',
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 12,
+    marginBottom: 10,
+  },
+  loginBadgeText: { fontSize: 12, fontWeight: '700', color: '#1d4ed8' },
+  inputLabel: { fontSize: 13, fontWeight: '700', color: '#475569', marginBottom: 6, marginTop: 12 },
+  input: {
+    backgroundColor: '#ffffff',
+    paddingHorizontal: 14,
+    paddingVertical: 13,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: '#cbd5e1',
+    fontSize: 15,
+    fontWeight: '500',
+    color: '#0f172a',
+  },
+  readOnlyInput: {
+    backgroundColor: '#f1f5f9',
+    color: '#64748b',
+  },
+  fullModalFooter: {
+    paddingHorizontal: 20,
+    paddingTop: 12,
+    backgroundColor: '#ffffff',
+    borderTopWidth: 1,
+    borderTopColor: '#e2e8f0',
+  },
+  saveBtn: { backgroundColor: '#1d4ed8', paddingVertical: 16, borderRadius: 14, alignItems: 'center' },
+  saveBtnText: { color: '#fff', fontSize: 16, fontWeight: '800' },
 });
