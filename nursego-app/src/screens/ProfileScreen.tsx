@@ -13,6 +13,7 @@ import {
   KeyboardAvoidingView,
   Image,
   Keyboard,
+  ActivityIndicator,
 } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
@@ -23,6 +24,10 @@ import FeatureUnavailableModal from '../components/FeatureUnavailableModal';
 const BASE_URL = process.env.EXPO_PUBLIC_API_URL || 'https://nursenow.onrender.com';
 
 type LoginMethod = 'GOOGLE' | 'EMAIL' | 'PHONE';
+
+const BLOOD_TYPES = ['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-'];
+const COMMON_ALLERGIES = ['None', 'Penicillin', 'Sulfa', 'Peanuts', 'Dust', 'Latex'];
+const NURSE_AVAILABILITIES = ['On-Demand', 'Morning (8AM-2PM)', 'Evening (2PM-8PM)', 'Full-Time'];
 
 export default function ProfileScreen({ navigation }: any) {
   const insets = useSafeAreaInsets();
@@ -43,10 +48,10 @@ export default function ProfileScreen({ navigation }: any) {
     bloodType: 'Not set',
     allergies: 'None',
     weight: 'Not set',
-    license: 'Pending',
+    license: 'Pending Verification',
     education: 'Registered Nurse',
     experience: '0 Years',
-    availability: 'Flexible',
+    availability: 'On-Demand',
     abhaId: 'Not linked',
     uhid: 'Generating...',
   });
@@ -56,7 +61,11 @@ export default function ProfileScreen({ navigation }: any) {
 
   const applyUserToState = (u: any) => {
     const rawPhone = u?.phone && !String(u.phone).includes('@') ? String(u.phone) : '';
-    const rawEmail = u?.email ? String(u.email) : (u?.phone && String(u.phone).includes('@') ? String(u.phone) : '');
+    const rawEmail = u?.email
+      ? String(u.email)
+      : u?.phone && String(u.phone).includes('@')
+      ? String(u.phone)
+      : '';
 
     let method: LoginMethod = 'PHONE';
     if (u?.googleId) method = 'GOOGLE';
@@ -149,7 +158,16 @@ export default function ProfileScreen({ navigation }: any) {
   };
 
   const openEditModal = () => {
-    setEditForm(profileData);
+    // Sanitize form values so placeholders/corrupted phone values never block saving
+    setEditForm({
+      ...profileData,
+      phone: profileData.phone && !profileData.phone.includes('@') && profileData.phone !== 'Not added' ? profileData.phone : '',
+      email: profileData.email && profileData.email !== 'Not added' ? profileData.email : '',
+      bloodType: profileData.bloodType === 'Not set' ? '' : profileData.bloodType,
+      weight: profileData.weight === 'Not set' ? '' : profileData.weight,
+      abhaId: profileData.abhaId === 'Not linked' ? '' : profileData.abhaId,
+      license: profileData.license === 'Pending Verification' ? '' : profileData.license,
+    });
     setEditModalVisible(true);
   };
 
@@ -170,17 +188,10 @@ export default function ProfileScreen({ navigation }: any) {
       return;
     }
 
-    const cleanPhone = (editForm.phone || '').replace(/\s+/g, ' ').trim();
+    // Both Email and Phone are optional: never block with annoying "Invalid Phone" errors
+    const rawPhoneInput = (editForm.phone || '').trim();
+    const cleanPhone = rawPhoneInput && !rawPhoneInput.includes('@') ? rawPhoneInput.replace(/\s+/g, ' ').trim() : '';
     const cleanEmail = (editForm.email || '').trim().toLowerCase();
-
-    if (cleanPhone && cleanPhone.includes('@')) {
-      Alert.alert('Invalid Phone Number', 'Please enter only digits in the Phone Number field.');
-      return;
-    }
-    if (cleanEmail && !cleanEmail.includes('@')) {
-      Alert.alert('Invalid Email', 'Please enter a valid email address.');
-      return;
-    }
 
     setSavingProfile(true);
     try {
@@ -198,15 +209,15 @@ export default function ProfileScreen({ navigation }: any) {
         }
 
         if (userRole === 'NURSE') {
-          payload.incRegistrationNumber = editForm.license === 'Pending Verification' ? null : editForm.license;
-          payload.skills = editForm.education;
+          payload.incRegistrationNumber = editForm.license?.trim() || null;
+          payload.skills = editForm.education?.trim() || 'Registered Nurse';
           const expNum = parseInt(editForm.experience, 10);
           if (!isNaN(expNum)) payload.experience = expNum;
         } else {
-          payload.bloodType = editForm.bloodType === 'Not set' ? null : editForm.bloodType;
-          payload.allergies = editForm.allergies;
-          payload.weight = editForm.weight === 'Not set' ? null : editForm.weight;
-          payload.abhaId = editForm.abhaId === 'Not linked' ? null : editForm.abhaId;
+          payload.bloodType = editForm.bloodType?.trim() || null;
+          payload.allergies = editForm.allergies?.trim() || 'None';
+          payload.weight = editForm.weight?.trim() || null;
+          payload.abhaId = editForm.abhaId?.trim() || null;
         }
 
         const res = await fetch(`${BASE_URL}/api/auth/me`, {
@@ -223,22 +234,21 @@ export default function ProfileScreen({ navigation }: any) {
           await AsyncStorage.setItem('user', JSON.stringify(merged));
           applyUserToState(merged);
           closeEditModal();
-          Alert.alert('Saved', 'Your profile changes have been saved to your account.');
+          Alert.alert('Profile Updated', 'Your changes have been saved successfully.');
           setSavingProfile(false);
           return;
         }
-        Alert.alert('Could Not Save', data.message || 'Please check your details and try again.');
+        Alert.alert('Could Not Save', data.message || 'Please try again.');
         setSavingProfile(false);
         return;
       }
 
-      setProfileData({ ...editForm, name: trimmedName, phone: cleanPhone, email: cleanEmail });
-      if (u) {
-        await AsyncStorage.setItem('user', JSON.stringify({ ...u, name: trimmedName, phone: cleanPhone, email: cleanEmail }));
-      }
+      const fallbackUser = { ...(u || {}), name: trimmedName, phone: cleanPhone, email: cleanEmail };
+      await AsyncStorage.setItem('user', JSON.stringify(fallbackUser));
+      applyUserToState(fallbackUser);
       closeEditModal();
     } catch {
-      Alert.alert('Error', 'Could not save profile changes. Please try again.');
+      Alert.alert('Connection Issue', 'Could not save profile changes right now. Please try again.');
     } finally {
       setSavingProfile(false);
     }
@@ -295,7 +305,7 @@ export default function ProfileScreen({ navigation }: any) {
             <Text style={styles.contactPillText}>{profileData.email || 'Email not set'}</Text>
           </View>
           <Text style={styles.secondaryContactText}>
-            {profileData.phone ? `Phone: ${profileData.phone}` : 'Phone: Not added (tap pencil to add)'}
+            {profileData.phone ? `Phone: ${profileData.phone}` : 'Phone: Optional — tap Edit to add'}
           </Text>
         </View>
       );
@@ -307,7 +317,7 @@ export default function ProfileScreen({ navigation }: any) {
           <Text style={styles.contactPillText}>{profileData.phone || 'Phone not added'}</Text>
         </View>
         <Text style={styles.secondaryContactText}>
-          {profileData.email ? `Email: ${profileData.email}` : 'Email: Not added (tap pencil to add)'}
+          {profileData.email ? `Email: ${profileData.email}` : 'Email: Optional — tap Edit to add'}
         </Text>
       </View>
     );
@@ -549,11 +559,11 @@ export default function ProfileScreen({ navigation }: any) {
 
             <ScrollView
               style={{ flex: 1 }}
-              contentContainerStyle={{ paddingHorizontal: 20, paddingTop: 16, paddingBottom: 28 }}
+              contentContainerStyle={{ paddingHorizontal: 20, paddingTop: 16, paddingBottom: 32 }}
               keyboardShouldPersistTaps="handled"
               showsVerticalScrollIndicator={true}
             >
-              {/* Basic Name Section */}
+              {/* Basic Identity */}
               <View style={styles.editGroupCard}>
                 <Text style={styles.groupHeading}>Personal Identity</Text>
                 <Text style={[styles.inputLabel, { marginTop: 4 }]}>Full Name *</Text>
@@ -561,99 +571,101 @@ export default function ProfileScreen({ navigation }: any) {
                   style={styles.input}
                   placeholder="Enter your full name"
                   placeholderTextColor="#64748b"
+                  autoCapitalize="words"
                   value={editForm.name}
                   onChangeText={(text) => setEditForm({ ...editForm, name: text })}
                 />
               </View>
 
-              {/* Separate Login-Method Contact Sections */}
-              {loginMethod === 'GOOGLE' || loginMethod === 'EMAIL' ? (
-                <View style={styles.editGroupCard}>
+              {/* Contact Options: Both Email & Phone Optional, Ordered by Login Method */}
+              <View style={styles.editGroupCard}>
+                <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+                  <Text style={[styles.groupHeading, { marginBottom: 0 }]}>Contact Details</Text>
                   <View style={styles.loginBadgeRow}>
                     <Ionicons
-                      name={loginMethod === 'GOOGLE' ? 'logo-google' : 'mail'}
-                      size={16}
-                      color="#1d4ed8"
+                      name={loginMethod === 'GOOGLE' ? 'logo-google' : loginMethod === 'EMAIL' ? 'mail' : 'call'}
+                      size={13}
+                      color={loginMethod === 'PHONE' ? '#0f766e' : '#1d4ed8'}
                     />
-                    <Text style={styles.loginBadgeText}>
-                      {loginMethod === 'GOOGLE' ? 'Logged in via Google' : 'Logged in via Email'}
+                    <Text style={[styles.loginBadgeText, loginMethod === 'PHONE' && { color: '#0f766e' }]}>
+                      {loginMethod === 'GOOGLE' ? 'Google Sign-In' : loginMethod === 'EMAIL' ? 'Email Login' : 'Phone OTP'}
                     </Text>
                   </View>
-
-                  <Text style={styles.inputLabel}>
-                    Email Address {loginMethod === 'GOOGLE' ? '(Linked Google Account)' : '*'}
-                  </Text>
-                  <TextInput
-                    style={[styles.input, loginMethod === 'GOOGLE' && styles.readOnlyInput]}
-                    placeholder="your@email.com"
-                    placeholderTextColor="#64748b"
-                    keyboardType="email-address"
-                    autoCapitalize="none"
-                    editable={loginMethod !== 'GOOGLE'}
-                    value={editForm.email}
-                    onChangeText={(text) => setEditForm({ ...editForm, email: text })}
-                  />
-
-                  <Text style={styles.inputLabel}>Mobile Phone Number (Optional)</Text>
-                  <TextInput
-                    style={styles.input}
-                    placeholder="Add 10-digit mobile number"
-                    placeholderTextColor="#64748b"
-                    keyboardType="phone-pad"
-                    value={editForm.phone}
-                    onChangeText={(text) => setEditForm({ ...editForm, phone: text })}
-                  />
                 </View>
-              ) : (
-                <View style={styles.editGroupCard}>
-                  <View style={styles.loginBadgeRow}>
-                    <Ionicons name="call" size={16} color="#0f766e" />
-                    <Text style={[styles.loginBadgeText, { color: '#0f766e' }]}>
-                      Logged in via Mobile OTP
+                <Text style={styles.helperText}>
+                  Either Email or Phone can be added or updated anytime — neither field is mandatory.
+                </Text>
+
+                {loginMethod === 'PHONE' ? (
+                  <>
+                    <Text style={styles.inputLabel}>Mobile Phone Number (Optional)</Text>
+                    <TextInput
+                      style={styles.input}
+                      placeholder="e.g. 9876543210"
+                      placeholderTextColor="#64748b"
+                      keyboardType="phone-pad"
+                      value={editForm.phone}
+                      onChangeText={(text) => setEditForm({ ...editForm, phone: text })}
+                    />
+
+                    <Text style={styles.inputLabel}>Email Address (Optional)</Text>
+                    <TextInput
+                      style={styles.input}
+                      placeholder="Add email for receipts & updates"
+                      placeholderTextColor="#64748b"
+                      keyboardType="email-address"
+                      autoCapitalize="none"
+                      value={editForm.email}
+                      onChangeText={(text) => setEditForm({ ...editForm, email: text })}
+                    />
+                  </>
+                ) : (
+                  <>
+                    <Text style={styles.inputLabel}>
+                      Email Address {loginMethod === 'GOOGLE' ? '(Linked to Google)' : '(Optional)'}
                     </Text>
-                  </View>
+                    <TextInput
+                      style={[styles.input, loginMethod === 'GOOGLE' && styles.readOnlyInput]}
+                      placeholder="your@email.com"
+                      placeholderTextColor="#64748b"
+                      keyboardType="email-address"
+                      autoCapitalize="none"
+                      editable={loginMethod !== 'GOOGLE'}
+                      value={editForm.email}
+                      onChangeText={(text) => setEditForm({ ...editForm, email: text })}
+                    />
 
-                  <Text style={styles.inputLabel}>Phone Number</Text>
-                  <TextInput
-                    style={styles.input}
-                    placeholder="10-digit mobile number"
-                    placeholderTextColor="#64748b"
-                    keyboardType="phone-pad"
-                    value={editForm.phone}
-                    onChangeText={(text) => setEditForm({ ...editForm, phone: text })}
-                  />
+                    <Text style={styles.inputLabel}>Mobile Phone Number (Optional)</Text>
+                    <TextInput
+                      style={styles.input}
+                      placeholder="Add 10-digit mobile number"
+                      placeholderTextColor="#64748b"
+                      keyboardType="phone-pad"
+                      value={editForm.phone}
+                      onChangeText={(text) => setEditForm({ ...editForm, phone: text })}
+                    />
+                  </>
+                )}
+              </View>
 
-                  <Text style={styles.inputLabel}>Email Address (Optional)</Text>
-                  <TextInput
-                    style={styles.input}
-                    placeholder="Add email address for receipts"
-                    placeholderTextColor="#64748b"
-                    keyboardType="email-address"
-                    autoCapitalize="none"
-                    value={editForm.email}
-                    onChangeText={(text) => setEditForm({ ...editForm, email: text })}
-                  />
-                </View>
-              )}
-
-              {/* Role-Specific Medical / Professional Section */}
+              {/* Medical / Professional Section with Quick-Select Chips */}
               <View style={styles.editGroupCard}>
                 {userRole === 'NURSE' ? (
                   <>
                     <Text style={styles.groupHeading}>Professional Details</Text>
-                    <Text style={[styles.inputLabel, { marginTop: 4 }]}>Medical License #</Text>
+                    <Text style={[styles.inputLabel, { marginTop: 4 }]}>Medical License # (Optional)</Text>
                     <TextInput
                       style={styles.input}
-                      placeholder="License #"
+                      placeholder="INC / State Council Reg. Number"
                       placeholderTextColor="#64748b"
                       value={editForm.license}
                       onChangeText={(text) => setEditForm({ ...editForm, license: text })}
                     />
 
-                    <Text style={styles.inputLabel}>Highest Education</Text>
+                    <Text style={styles.inputLabel}>Highest Education / Qualification</Text>
                     <TextInput
                       style={styles.input}
-                      placeholder="Degree / Diploma"
+                      placeholder="e.g. B.Sc Nursing, GNM"
                       placeholderTextColor="#64748b"
                       value={editForm.education}
                       onChangeText={(text) => setEditForm({ ...editForm, education: text })}
@@ -662,7 +674,7 @@ export default function ProfileScreen({ navigation }: any) {
                     <Text style={styles.inputLabel}>Years of Experience</Text>
                     <TextInput
                       style={styles.input}
-                      placeholder="Years"
+                      placeholder="e.g. 3"
                       placeholderTextColor="#64748b"
                       keyboardType="numeric"
                       value={editForm.experience}
@@ -670,30 +682,56 @@ export default function ProfileScreen({ navigation }: any) {
                     />
 
                     <Text style={styles.inputLabel}>Working Availability</Text>
-                    <TextInput
-                      style={styles.input}
-                      placeholder="e.g. 9 AM - 9 PM"
-                      placeholderTextColor="#64748b"
-                      value={editForm.availability}
-                      onChangeText={(text) => setEditForm({ ...editForm, availability: text })}
-                    />
+                    <View style={styles.chipWrap}>
+                      {NURSE_AVAILABILITIES.map((av) => (
+                        <TouchableOpacity
+                          key={av}
+                          onPress={() => setEditForm({ ...editForm, availability: av })}
+                          style={[styles.chip, editForm.availability === av && styles.chipActive]}
+                        >
+                          <Text style={[styles.chipText, editForm.availability === av && styles.chipTextActive]}>{av}</Text>
+                        </TouchableOpacity>
+                      ))}
+                    </View>
                   </>
                 ) : (
                   <>
-                    <Text style={styles.groupHeading}>Medical Details</Text>
-                    <Text style={[styles.inputLabel, { marginTop: 4 }]}>Blood Type</Text>
-                    <TextInput
-                      style={styles.input}
-                      placeholder="e.g. O+"
-                      placeholderTextColor="#64748b"
-                      value={editForm.bloodType}
-                      onChangeText={(text) => setEditForm({ ...editForm, bloodType: text })}
-                    />
+                    <Text style={styles.groupHeading}>Medical Details (Optional)</Text>
 
-                    <Text style={styles.inputLabel}>Allergies</Text>
+                    <Text style={[styles.inputLabel, { marginTop: 4 }]}>Blood Group</Text>
+                    <View style={styles.chipWrap}>
+                      {BLOOD_TYPES.map((bt) => {
+                        const selected = editForm.bloodType === bt;
+                        return (
+                          <TouchableOpacity
+                            key={bt}
+                            onPress={() => setEditForm({ ...editForm, bloodType: selected ? '' : bt })}
+                            style={[styles.chip, selected && styles.chipActive]}
+                          >
+                            <Text style={[styles.chipText, selected && styles.chipTextActive]}>{bt}</Text>
+                          </TouchableOpacity>
+                        );
+                      })}
+                    </View>
+
+                    <Text style={styles.inputLabel}>Known Allergies</Text>
+                    <View style={styles.chipWrap}>
+                      {COMMON_ALLERGIES.map((al) => {
+                        const selected = editForm.allergies === al;
+                        return (
+                          <TouchableOpacity
+                            key={al}
+                            onPress={() => setEditForm({ ...editForm, allergies: al })}
+                            style={[styles.chip, selected && styles.chipActive]}
+                          >
+                            <Text style={[styles.chipText, selected && styles.chipTextActive]}>{al}</Text>
+                          </TouchableOpacity>
+                        );
+                      })}
+                    </View>
                     <TextInput
                       style={styles.input}
-                      placeholder="Any allergies"
+                      placeholder="Or type custom allergies"
                       placeholderTextColor="#64748b"
                       value={editForm.allergies}
                       onChangeText={(text) => setEditForm({ ...editForm, allergies: text })}
@@ -708,10 +746,10 @@ export default function ProfileScreen({ navigation }: any) {
                       onChangeText={(text) => setEditForm({ ...editForm, weight: text })}
                     />
 
-                    <Text style={styles.inputLabel}>ABHA ID (Ayushman Bharat)</Text>
+                    <Text style={styles.inputLabel}>ABHA ID (Ayushman Bharat — Optional)</Text>
                     <TextInput
                       style={styles.input}
-                      placeholder="ABHA-XXXX-XXXX-XXXX"
+                      placeholder="14-digit ABHA Number or Health ID"
                       placeholderTextColor="#64748b"
                       value={editForm.abhaId}
                       onChangeText={(text) => setEditForm({ ...editForm, abhaId: text })}
@@ -723,7 +761,11 @@ export default function ProfileScreen({ navigation }: any) {
 
             <View style={[styles.fullModalFooter, { paddingBottom: Math.max(insets.bottom, 16) }]}>
               <TouchableOpacity style={styles.saveBtn} onPress={handleSaveProfile} disabled={savingProfile}>
-                <Text style={styles.saveBtnText}>{savingProfile ? 'Saving...' : 'Save Changes'}</Text>
+                {savingProfile ? (
+                  <ActivityIndicator color="#fff" />
+                ) : (
+                  <Text style={styles.saveBtnText}>Save Changes</Text>
+                )}
               </TouchableOpacity>
             </View>
           </KeyboardAvoidingView>
@@ -913,18 +955,17 @@ const styles = StyleSheet.create({
     borderColor: '#e2e8f0',
   },
   groupHeading: { fontSize: 15, fontWeight: '800', color: '#0f172a', marginBottom: 10 },
+  helperText: { fontSize: 12, color: '#64748b', marginBottom: 6, lineHeight: 17 },
   loginBadgeRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
+    gap: 5,
     backgroundColor: '#eff6ff',
-    alignSelf: 'flex-start',
     paddingHorizontal: 10,
-    paddingVertical: 5,
+    paddingVertical: 4,
     borderRadius: 12,
-    marginBottom: 10,
   },
-  loginBadgeText: { fontSize: 12, fontWeight: '700', color: '#1d4ed8' },
+  loginBadgeText: { fontSize: 11, fontWeight: '700', color: '#1d4ed8' },
   inputLabel: { fontSize: 13, fontWeight: '700', color: '#475569', marginBottom: 6, marginTop: 12 },
   input: {
     backgroundColor: '#ffffff',
@@ -940,6 +981,32 @@ const styles = StyleSheet.create({
   readOnlyInput: {
     backgroundColor: '#f1f5f9',
     color: '#64748b',
+  },
+  chipWrap: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+    marginBottom: 8,
+  },
+  chip: {
+    paddingHorizontal: 13,
+    paddingVertical: 7,
+    borderRadius: 16,
+    backgroundColor: '#ffffff',
+    borderWidth: 1,
+    borderColor: '#cbd5e1',
+  },
+  chipActive: {
+    backgroundColor: '#1d4ed8',
+    borderColor: '#1d4ed8',
+  },
+  chipText: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: '#334155',
+  },
+  chipTextActive: {
+    color: '#ffffff',
   },
   fullModalFooter: {
     paddingHorizontal: 20,
